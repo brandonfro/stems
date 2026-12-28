@@ -148,8 +148,12 @@ struct Library: View {
         .overlay { if model.projects.isEmpty { Text("No Splits").foregroundStyle(.secondary) } }
         .disabled(!model.engineReady || model.phase == .recording || model.phase == .splitting)
         .toolbar {
-            Button("New Split", systemImage: "plus") { model.close() }
-                .help("New Split").disabled(model.phase != .ready && model.phase != .done)
+            Menu("New Split", systemImage: "plus") {
+                Button("Open Audio File…") { model.chooseFile() }
+                Button("Record System Audio") { model.record() }
+            }
+            .menuIndicator(.hidden).help("New Split")
+            .disabled(!model.engineReady || model.phase == .recording || model.phase == .splitting)
         }
     }
 }

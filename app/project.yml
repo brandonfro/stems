@@ -9,8 +9,8 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
-    MARKETING_VERSION: "0.1"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.2"
+    CURRENT_PROJECT_VERSION: "2"  # raise it with each install: the Dock keeps the old icon otherwise
     DEVELOPMENT_TEAM: KJQR5GY4G2
     CODE_SIGN_STYLE: Automatic
 targets:

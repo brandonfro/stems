@@ -3,6 +3,7 @@
 
     stems_engine.py options
     stems_engine.py split --option deformer_s --input song.wav --out stems/ --models ~/Library/.../models
+    stems_engine.py bounce --track drums.wav 0.8 --track bass.wav 1 --out mix.mp3
 
 Every option cuts the song into windows, separates each one, and joins them with a weighted overlap-add, so
 progress and the time left are known after the first window.
@@ -189,6 +190,45 @@ def split(option: dict, source: Path, out: Path, models: Path, device: str) -> N
         audio_seconds=samples_in / rate)
 
 
+def bounce(tracks: list[tuple[str, float]], out: Path) -> None:
+    """Mixes the tracks, each at its level, into one 24-bit WAV or 320 kbps MP3. A mix that would clip is turned down."""
+    import numpy as np
+    import soundfile as sf
+
+    files = [(sf.SoundFile(path), gain) for path, gain in tracks]
+    rate, frames = files[0][0].samplerate, max(f.frames for f, _ in files)
+
+    def blocks(size: int = 1 << 18):
+        for f, _ in files:
+            f.seek(0)
+        for start in range(0, frames, size):
+            mix = np.zeros((min(size, frames - start), 2), dtype="float32")
+            for f, gain in files:
+                data = f.read(len(mix), dtype="float32", always_2d=True)
+                mix[:len(data)] += data * gain
+            yield mix
+
+    peak = max(float(np.abs(b).max()) for b in blocks())
+    scale = 1 / max(1.0, peak)
+    mp3 = out.suffix.lower() == ".mp3"
+    kind = dict(format="MP3", subtype="MPEG_LAYER_III", bitrate_mode="CONSTANT", compression_level=0.0) if mp3 else dict(format="WAV", subtype="PCM_24")
+    part = out.with_name(f".{out.name}.part")
+    resample = mp3 and rate not in (32000, 44100, 48000)      # MP3 has no higher rates
+    try:
+        with sf.SoundFile(str(part), "w", samplerate=48000 if resample else rate, channels=2, **kind) as f:
+            if resample:
+                import torch
+                import torchaudio
+                whole = torch.from_numpy(np.concatenate([b * scale for b in blocks()]).T)
+                f.write(torchaudio.functional.resample(whole, rate, 48000).numpy().T)
+            else:
+                for b in blocks():
+                    f.write(b * scale)
+        part.replace(out)
+    finally:
+        part.unlink(missing_ok=True)
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="command", required=True)
@@ -199,7 +239,13 @@ def main() -> None:
     s.add_argument("--out", required=True, type=Path)
     s.add_argument("--models", required=True, type=Path)
     s.add_argument("--device", default=None)
+    b = sub.add_parser("bounce")
+    b.add_argument("--track", required=True, action="append", nargs=2, metavar=("FILE", "LEVEL"))
+    b.add_argument("--out", required=True, type=Path)
     args = p.parse_args()
+    if args.command == "bounce":
+        bounce([(path, float(level)) for path, level in args.track], args.out)
+        return
     if args.command == "options":
         for o in OPTIONS:
             o.setdefault("stems", DEFORMER_STEMS)

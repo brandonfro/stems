@@ -19,11 +19,13 @@ struct FileCommands: View {
         if model.phase == .recording {
             Button("Stop Recording") { model.stopRecording() }.keyboardShortcut("r")
         } else {
-            Button("Record System Audio") { model.record() }.keyboardShortcut("r").disabled(model.phase != .empty || !model.engineReady)
+            Button("Record System Audio") { model.record() }.keyboardShortcut("r").disabled(busy || !model.engineReady)
         }
         Divider()
         Button("Show in Finder") { model.showInFinder() }.keyboardShortcut("r", modifiers: [.command, .shift]).disabled(model.phase != .done)
-        Button("Export to Logic") { model.exportToLogic() }.keyboardShortcut("e").disabled(model.phase != .done)
+        Button(model.selected.isEmpty ? "Bounce…" : "Bounce Selected Tracks…") { model.bounce() }.keyboardShortcut("b").disabled(model.phase != .done || model.isBouncing)
+        Button(model.selected.isEmpty ? "Export Stems…" : "Export Selected Stems…") { model.exportStems() }.keyboardShortcut("e", modifiers: [.command, .shift]).disabled(model.phase != .done)
+        Button("Export to Logic…") { model.exportToLogic() }.keyboardShortcut("e").disabled(model.phase != .done)
         Button("Move to Trash") { if let project = model.current { model.trash(project) } }
             .keyboardShortcut(.delete).disabled(model.phase != .done || model.current == nil)
         if !model.engineReady {
@@ -64,6 +66,7 @@ struct MixCommands: View {
         if open {
             ForEach(model.stems) { stem in
                 Menu(stem.title) {
+                    Toggle("Select", isOn: Binding(get: { model.selected.contains(stem.name) }, set: { _ in model.selected.formSymmetricDifference([stem.name]) }))
                     Toggle("Mute", isOn: Binding(get: { player.muted.contains(stem.name) }, set: { _ in player.toggleMute(stem.name) }))
                     Toggle("Solo", isOn: Binding(get: { player.soloed.contains(stem.name) }, set: { _ in player.toggleSolo(stem.name) }))
                     Divider()

@@ -5,6 +5,8 @@ struct MixerView: View {
     @Bindable var model: AppModel
     /// Where the playhead is being dragged to, until the mouse is let go.
     @State private var scrub: Double?
+    /// The track last clicked, where a Shift-click starts from.
+    @State private var anchor: String?
 
     private static let headerWidth: CGFloat = 220
     private static let rowHeight: CGFloat = 54
@@ -18,7 +20,12 @@ struct MixerView: View {
             VStack(spacing: 0) {
                 HStack(alignment: .top, spacing: 0) {
                     VStack(spacing: 0) {
-                        ForEach(shown) { stem in TrackHeader(player: player, stem: stem).frame(height: Self.rowHeight) }
+                        ForEach(shown) { stem in 
+                            TrackHeader(player: player, stem: stem, selected: model.selected.contains(stem.name))
+                                .frame(height: Self.rowHeight)
+                                .onTapGesture { select(stem, in: shown) }
+                                .accessibilityAction(named: "Select") { model.selected.formSymmetricDifference([stem.name]) }
+                        }
                     }
                     .frame(width: Self.headerWidth)
                     VStack(spacing: 0) {
@@ -50,10 +57,26 @@ struct MixerView: View {
             }
             ToolbarItemGroup {
                 Button("Show in Finder", systemImage: "folder") { model.showInFinder() }.help("Show in Finder")
-                Button("Export to Logic", systemImage: "square.and.arrow.up") { model.exportToLogic() }
-                    .help("Export to Logic: each stem on its own track, at the level set here")
+                Menu("Export", systemImage: "square.and.arrow.up") {
+                    Button("Bounce to WAV or MP3…") { model.bounce() }.disabled(model.isBouncing)
+                    Button("Export Stems…") { model.exportStems() }
+                    Button("Export to Logic…") { model.exportToLogic() }
+                }
+                .menuIndicator(.hidden).help("Export")
             }
         }
+    }
+
+    /// As in Logic: a click selects one track, Command adds or removes one, Shift takes every track up to it.
+    private func select(_ stem: Stem, in shown: [Stem]) {
+        let keys = NSEvent.modifierFlags
+        if keys.contains(.shift), let from = shown.firstIndex(where: { $0.name == anchor }), let to = shown.firstIndex(of: stem) {
+            model.selected = Set(shown[min(from, to)...max(from, to)].map(\.name))
+            return
+        }
+        if keys.contains(.command) { model.selected.formSymmetricDifference([stem.name]) }
+        else { model.selected = model.selected == [stem.name] ? [] : [stem.name] }
+        anchor = stem.name
     }
 
     private func color(of stem: Stem) -> Color {
@@ -83,10 +106,11 @@ struct Transport: View {
     }
 }
 
-/// A track's name and its controls. Drag the name out to copy the stem's file.
+/// A track's name and its controls. Click to select it, or drag the name out to copy the stem's file.
 struct TrackHeader: View {
     let player: StemPlayer
     let stem: Stem
+    let selected: Bool
 
     var body: some View {
         HStack(spacing: 6) {
@@ -106,6 +130,10 @@ struct TrackHeader: View {
                 .toggleStyle(TrackSwitch(fill: .yellow, letter: .black)).help("Solo").accessibilityLabel("Solo \(stem.title)")
         }
         .padding(.leading, 20).padding(.trailing, 12)
+        .frame(maxHeight: .infinity)
+        .background { if selected { RoundedRectangle(cornerRadius: 8).fill(.tint.opacity(0.22)).padding(.leading, 10).padding(.trailing, 4).padding(.vertical, 2) } }
+        .contentShape(.rect)
+        .accessibilityElement(children: .contain).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

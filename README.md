@@ -39,7 +39,13 @@ Mac the last time that option ran (the table's figure before then).
   Click or drag on the tracks to move the playhead. The mix is saved in `project.json` as it changes and comes back
   when the project is reopened.
 - **Menus.** Everything on screen is also in the File, Split and Mix menus.
-- **Export to Logic.** Writes `<song>.fcpxml` beside the stems (every stem on its own track from zero, at its fader level)
+- **Keys.** Space plays and pauses, Return goes back to the beginning, as in Logic.
+- **Bounce (⌘B).** Mixes the selected tracks at their fader levels into one 24-bit WAV or 320 kbps MP3. Click a track's
+  name to select it, with ⌘ or ⇧ for more. Selected tracks are bounced even when muted; with none selected, the bounce is
+  what you hear. A mix that would clip is turned down.
+- **Export Stems (⇧⌘E).** Copies the selected stems, or all of them, into a new folder in the place you choose. These are
+  the stems as split, without the faders.
+- **Export to Logic.** Writes a `.fcpxml` where you choose (every stem on its own track from zero, at its fader level)
   and opens it in Logic Pro, which imports Final Cut Pro XML as a new project.
 
 ## License

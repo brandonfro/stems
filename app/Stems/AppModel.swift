@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import Observation
+import UniformTypeIdentifiers
 
 @Observable final class AppModel {
     enum Phase: Equatable { case empty, recording, ready, splitting, done }
@@ -18,6 +19,9 @@ import Observation
     /// The saved project on screen, once there is one. Its mix is written back as it changes.
     private(set) var current: Project?
     var showsQuiet = false
+    /// The tracks picked in the mixer, by stem name.
+    var selected: Set<String> = []
+    private(set) var isBouncing = false
     /// Finished splits kept in the library, newest first.
     private(set) var projects = Project.all(in: AppModel.library)
     private(set) var problem: String?
@@ -50,7 +54,23 @@ import Observation
 
     init() {
         player.mixChanged = { [weak self] in self?.saveMix() }
+        // Space and Return work as in Logic wherever the focus is; as menu shortcuts alone, a focused list or button takes them.
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            MainActor.assumeIsolated { self?.handles(event) ?? false } ? nil : event
+        }
         if engineReady { Task { await loadOptions() } }
+    }
+
+    private func handles(_ event: NSEvent) -> Bool {
+        guard phase == .done, event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]),
+              let window = event.window, window === NSApp.mainWindow, window.attachedSheet == nil, NSApp.modalWindow == nil,
+              !(window.firstResponder is NSText) else { return false }
+        switch event.keyCode {
+        case 49: if !event.isARepeat { player.toggle() }      // Space
+        case 36, 76: player.seek(to: 0)                       // Return, Enter
+        default: return false
+        }
+        return true
     }
 
     private func saveMix() {
@@ -111,13 +131,14 @@ import Observation
         source = url
         title = url.deletingPathExtension().lastPathComponent
         duration = Double(file.length) / file.fileFormat.sampleRate
-        stems = []; current = nil
+        stems = []; current = nil; selected = []
         phase = .ready
     }
 
     func chooseFile() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.audio]
+        panel.title = "Open Audio File"; panel.message = "Choose a song to split."
         if panel.runModal() == .OK, let url = panel.url { open(url) }
     }
 
@@ -129,7 +150,7 @@ import Observation
         title = project.song
         stems = project.stems
         current = project
-        showsQuiet = false
+        showsQuiet = false; selected = []
         player.load(stems, mix: project.mix)
         duration = player.duration
         phase = .done
@@ -156,13 +177,15 @@ import Observation
 
     func close() {
         player.stop()
-        source = nil; stems = []; current = nil; problem = nil; notice = nil
+        source = nil; stems = []; current = nil; selected = []; problem = nil; notice = nil
         phase = .empty
     }
 
     // MARK: recording
 
     func record() {
+        guard phase != .recording, phase != .splitting else { return }
+        close()
         let folder = Self.library.appending(path: "Recordings")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let format = DateFormatter()
@@ -257,7 +280,7 @@ import Observation
             let project = Project(folder: out, source: source, stems: finished)
             project.write()
             current = project
-            showsQuiet = false
+            showsQuiet = false; selected = []
             projects = Project.all(in: Self.library)
             player.load(finished)
             phase = .done
@@ -278,11 +301,80 @@ import Observation
         phase = .ready
     }
 
-    /// Writes a session for Logic with every stem on its own track, at its fader level, and opens it there.
-    func exportToLogic() {
-        guard let folder = stems.first?.url.deletingLastPathComponent() else { return }
+    // MARK: getting audio out
+
+    /// What a bounce holds: the selected tracks, or with none selected, everything that can be heard.
+    var bounced: [Stem] { stems.filter { selected.isEmpty ? player.isAudible($0.name) : selected.contains($0.name) } }
+
+    /// Asks where to, then mixes the tracks at their fader levels into one WAV or MP3.
+    func bounce() {
+        let tracks = bounced
+        guard phase == .done, !isBouncing else { return }
         problem = nil; notice = nil
-        let file = folder.appending(path: title.replacingOccurrences(of: "/", with: "-") + ".fcpxml")
+        guard !tracks.isEmpty else { problem = "Every track is silent. Select the tracks to bounce, or unmute one."; return }
+        let panel = NSSavePanel()
+        panel.title = "Bounce"; panel.prompt = "Bounce"
+        panel.message = tracks.count == stems.count ? "All tracks" : tracks.map(\.title).joined(separator: ", ")
+        panel.allowedContentTypes = [.wav, .mp3]
+        panel.showsContentTypes = true
+        panel.currentContentType = UserDefaults.standard.string(forKey: "bounceType") == "mp3" ? .mp3 : .wav
+        let parts = tracks.count == stems.count ? "" : tracks.count <= 3 ? " - " + tracks.map(\.title).joined(separator: ", ") : " - \(tracks.count) stems"
+        panel.nameFieldStringValue = (title + parts).replacingOccurrences(of: "/", with: "-")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        UserDefaults.standard.set(url.pathExtension.lowercased(), forKey: "bounceType")
+        Task { await bounce(tracks, to: url) }
+    }
+
+    func bounce(_ tracks: [Stem], to url: URL) async {
+        isBouncing = true; notice = "Bouncing \(url.lastPathComponent)"
+        let levels = tracks.flatMap { ["--track", $0.url.path, String(player.volume($0.name))] }
+        let status = await Engine.run(Engine.python, [Engine.script.path, "bounce", "--out", url.path] + levels) { _ in }
+        isBouncing = false; notice = nil
+        if status == 0 { notice = "Bounced to \(url.lastPathComponent) in \(url.deletingLastPathComponent().lastPathComponent)." }
+        else { problem = "The bounce didn't finish. Details are in \(Engine.log.path)." }
+    }
+
+    /// Asks for a folder, then copies the stems' own files into a new folder there: the selected tracks, or all of them.
+    func exportStems() {
+        guard phase == .done, !stems.isEmpty else { return }
+        problem = nil; notice = nil
+        let tracks = selected.isEmpty ? stems : bounced
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
+        panel.title = "Export Stems"; panel.prompt = "Export"
+        panel.message = "Choose where to put \(tracks.count == 1 ? "the stem" : "the \(tracks.count) stems"). They go in a new folder there."
+        guard panel.runModal() == .OK, let place = panel.url else { return }
+        Task { await export(tracks, to: place) }
+    }
+
+    func export(_ tracks: [Stem], to place: URL) async {
+        let name = title.replacingOccurrences(of: "/", with: "-") + " stems"
+        var folder = place.appending(path: name), number = 2
+        while FileManager.default.fileExists(atPath: folder.path) { folder = place.appending(path: "\(name) \(number)"); number += 1 }
+        let destination = folder
+        notice = "Exporting \(tracks.count) stem\(tracks.count == 1 ? "" : "s")"
+        let failure = await Task.detached { () -> String? in
+            do {
+                try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+                for stem in tracks { try FileManager.default.copyItem(at: stem.url, to: destination.appending(path: stem.title + ".wav")) }
+                return nil
+            } catch { return error.localizedDescription }
+        }.value
+        notice = nil
+        if let failure { problem = "The stems couldn't be exported. \(failure)" }
+        else { notice = "Exported to \(folder.lastPathComponent) in \(place.lastPathComponent)." }
+    }
+
+    /// Asks where to, writes a session for Logic with every stem on its own track, at its fader level, and opens it there.
+    func exportToLogic() {
+        guard phase == .done, !stems.isEmpty else { return }
+        problem = nil; notice = nil
+        let panel = NSSavePanel()
+        panel.title = "Export to Logic"; panel.prompt = "Export"
+        panel.message = "The session uses the stems where they are, in Music, Stems."
+        panel.allowedContentTypes = [UTType(filenameExtension: "fcpxml") ?? .xml]
+        panel.nameFieldStringValue = title.replacingOccurrences(of: "/", with: "-") + ".fcpxml"
+        guard panel.runModal() == .OK, let file = panel.url else { return }
         do {
             try LogicSession.xml(name: title, tracks: stems.map { ($0.title, $0.url, player.volume($0.name)) })
                 .write(to: file, atomically: true, encoding: .utf8)
