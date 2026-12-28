@@ -38,12 +38,24 @@ nonisolated enum EngineEvent: Sendable {
 
 /// Where the engine lives on disk, and how to run it.
 nonisolated enum Engine {
-    static let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Stems")
+    static let support = debugFolder("support") ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Stems")
     static let python = support.appending(path: "engine/.venv/bin/python")
     static let models = support.appending(path: "models")
     static let log = support.appending(path: "engine.log")
+
+    /// A folder given on the command line, so a debug build can be tried without touching the real one: -support <path>, -library <path>
+    static func debugFolder(_ name: String) -> URL? {
+        #if DEBUG
+        UserDefaults.standard.string(forKey: name).map { URL(filePath: $0) }
+        #else
+        nil
+        #endif
+    }
+
     static var script: URL { Bundle.main.url(forResource: "stems_engine", withExtension: "py")! }
-    static var isSetUp: Bool { FileManager.default.isExecutableFile(atPath: python.path) }
+    /// There while the engine is being built, so one cut short (by quitting, or a crash) never looks finished.
+    private static let unfinished = support.appending(path: "engine/.unfinished")
+    static var isSetUp: Bool { FileManager.default.isExecutableFile(atPath: python.path) && !FileManager.default.fileExists(atPath: unfinished.path) }
 
     static var uv: URL? {
         ["/opt/homebrew/bin/uv", "/usr/local/bin/uv", NSHomeDirectory() + "/.local/bin/uv", NSHomeDirectory() + "/.cargo/bin/uv"]
@@ -52,7 +64,7 @@ nonisolated enum Engine {
 
     /// Runs a command, handing each line it prints to `line`. Returns its exit status.
     nonisolated static func run(_ tool: URL, _ arguments: [String], process: Process = Process(),
-                                line: @escaping @Sendable (String) -> Void) async -> Int32 {
+                                environment extra: [String: String] = [:], line: @escaping @Sendable (String) -> Void) async -> Int32 {
         try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         FileManager.default.createFile(atPath: log.path, contents: nil)
         process.executableURL = tool
@@ -60,7 +72,7 @@ nonisolated enum Engine {
         var environment = ProcessInfo.processInfo.environment
         environment["PYTORCH_ENABLE_MPS_FALLBACK"] = "1"
         environment["PYTHONUNBUFFERED"] = "1"
-        process.environment = environment
+        process.environment = environment.merging(extra) { $1 }
         let out = Pipe()
         process.standardOutput = out
         process.standardError = FileHandle(forWritingAtPath: log.path)
@@ -75,18 +87,36 @@ nonisolated enum Engine {
         }
     }
 
-    /// Builds the Python environment the engine needs: about 1 GB, once.
-    nonisolated static func setUp(progress: @escaping @Sendable (String) -> Void) async -> Bool {
+    /// Builds the Python environment the engine needs, once. `progress` gets the bytes on disk so far.
+    nonisolated static func setUp(process: Process, progress: @escaping @Sendable (Int64) -> Void) async -> Bool {
         guard let uv else { return false }
-        let home = support.appending(path: "engine")
-        try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-        let venv = home.appending(path: ".venv").path
-        progress("Getting Python")
-        guard await run(uv, ["venv", "--python", "3.12", "--clear", venv], line: { _ in }) == 0 else { return false }
-        progress("Getting the separation models' code")
+        let home = support.appending(path: "engine"), venv = home.appending(path: ".venv"), cache = home.appending(path: ".cache")
+        let files = FileManager.default
+        try? files.createDirectory(at: home, withIntermediateDirectories: true)
+        guard files.createFile(atPath: unfinished.path, contents: nil) else { return false }
+        // uv prints no figures an app can read, so its progress is how much its own cache has grown.
+        let watcher = Task.detached {
+            while !Task.isCancelled {
+                progress(size(of: cache))
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+        defer { watcher.cancel(); try? files.removeItem(at: cache) }
         let packages = ["torch", "torchaudio", "soundfile", "numpy", "demucs",
                         "deformer @ git+https://github.com/facebookresearch/DeFormer"]
-        return await run(uv, ["pip", "install", "--python", venv + "/bin/python"] + packages, line: { _ in }) == 0
+        // One process for both steps, so stopping it stops the setup.
+        let steps = #""$1" venv --python 3.12 --clear "$2" && exec "$1" pip install --python "$2/bin/python" "${@:3}""#
+        let status = await run(URL(filePath: "/bin/bash"), ["-c", steps, "setup", uv.path, venv.path] + packages, process: process,
+                               environment: ["UV_CACHE_DIR": cache.path]) { _ in }
+        try? files.removeItem(at: status == 0 ? unfinished : venv)
+        return status == 0
+    }
+
+    private static func size(of folder: URL) -> Int64 {
+        var total: Int64 = 0
+        let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.fileSizeKey])
+        while let file = files?.nextObject() as? URL { total += Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+        return total
     }
 
     nonisolated static func options() async -> [SplitOption] {

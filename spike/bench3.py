@@ -6,7 +6,7 @@ ckpt, dev = sys.argv[1], sys.argv[2]
 half = len(sys.argv) > 3 and sys.argv[3] == "half"
 BUDGET = float(sys.argv[4]) if len(sys.argv) > 4 else 1.0   # GB per attention call
 
-# The released forward holds all 12 slots and every frequency row in memory at once (built for 80 GB GPUs).
+# The released forward holds all 12 slots and every frequency row in memory at once.
 # Rows and slots are independent in every layer except attention's own sequence, so run them in pieces.
 attn_orig = layers.JointAttention.forward
 def attn_chunked(self, x, ids):

@@ -3,6 +3,7 @@
 
     stems_engine.py options
     stems_engine.py split --option deformer_s --input song.wav --out stems/ --models ~/Library/.../models
+    stems_engine.py fetch --model deformer_s --models ~/Library/.../models
     stems_engine.py bounce --track drums.wav 0.8 --track bass.wav 1 --out mix.mp3
 
 Every option cuts the song into windows, separates each one, and joins them with a weighted overlap-add, so
@@ -41,9 +42,14 @@ OPTIONS = [
 ]
 DEFORMER_STEMS = ["drums", "bass", "vocals", "piano", "ac_guitar", "e_guitar", "wind", "pitched_perc", "keys",
                   "sitar", "sfx", "strings"]
-CHECKPOINTS = {  # sha256 from https://huggingface.co/facebook/DeFormer/blob/main/checksums.sha256
-    "deformer_s": "b29e871046261030f0d8a589d7d5f6db57b5779897cd9c0c4ede0c9f18dd2718",
-    "deformer_m": "71e7349625f591af13ecfb2a6dee3411f80609be7066bb278826ef0952d6f7ae",
+HUGGING_FACE = "https://huggingface.co/facebook/DeFormer/resolve/main/"
+DEMUCS = "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/"
+CHECKPOINTS = {  # model -> address, file under --models, start of its sha256. The app lists the same files in Setup.swift.
+    "htdemucs": (DEMUCS + "955717e8-8726e21a.th", "demucs/955717e8-8726e21a.th", "8726e21a"),
+    "htdemucs_6s": (DEMUCS + "5c90dfd2-34c22ccb.th", "demucs/5c90dfd2-34c22ccb.th", "34c22ccb"),
+    # sha256 from https://huggingface.co/facebook/DeFormer/blob/main/checksums.sha256
+    "deformer_s": (HUGGING_FACE + "deformer_s.pt", "deformer_s.pt", "b29e871046261030f0d8a589d7d5f6db57b5779897cd9c0c4ede0c9f18dd2718"),
+    "deformer_m": (HUGGING_FACE + "deformer_m.pt", "deformer_m.pt", "71e7349625f591af13ecfb2a6dee3411f80609be7066bb278826ef0952d6f7ae"),
 }
 SILENT_DB = -60.0   # a stem whose loudest moment is below this holds nothing worth keeping
 
@@ -53,21 +59,21 @@ def say(event: str, **fields) -> None:
 
 
 def checkpoint(name: str, models: Path) -> Path:
-    """The DeFormer checkpoint, downloaded once and checked against its published hash."""
-    path = models / f"{name}.pt"
+    """A model's weights, downloaded once and checked against their published hash."""
+    url, file, sha = CHECKPOINTS[name]
+    path = models / file
     if not path.exists():
-        models.mkdir(parents=True, exist_ok=True)
-        url = f"https://huggingface.co/facebook/DeFormer/resolve/main/{name}.pt"
-        part = path.with_suffix(".part")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        part = path.with_name(path.name + ".part")
         with urllib.request.urlopen(url) as r, open(part, "wb") as f:
             total, got, digest, last = int(r.headers.get("Content-Length", 0)), 0, hashlib.sha256(), 0.0
             while block := r.read(1 << 20):
                 f.write(block); digest.update(block); got += len(block)
-                if time.time() - last > 0.5:
+                if time.time() - last > 0.2:
                     say("download", done=got, of=total); last = time.time()
-        if digest.hexdigest() != CHECKPOINTS[name]:
+        if not digest.hexdigest().startswith(sha):
             part.unlink()
-            raise SystemExit(f"{name}.pt did not match its published checksum; nothing was kept")
+            raise SystemExit(f"{path.name} did not match its published checksum; nothing was kept")
         part.rename(path)
     return path
 
@@ -127,8 +133,8 @@ def load(option: dict, models: Path, device: str):
         return lean_deformer(model, device), model.cfg.segment_samples, model.cfg.sample_rate, list(model.cfg.sources)
     from demucs.apply import apply_model
     from demucs.pretrained import get_model
-    torch.hub.set_dir(str(models / "demucs"))
-    model = get_model(option["model"]).to(device).eval()
+    file = checkpoint(option["model"], models)
+    model = get_model(file.stem.split("-")[0], repo=file.parent).to(device).eval()
 
     @torch.no_grad()
     def separate(mix):
@@ -239,10 +245,16 @@ def main() -> None:
     s.add_argument("--out", required=True, type=Path)
     s.add_argument("--models", required=True, type=Path)
     s.add_argument("--device", default=None)
+    f = sub.add_parser("fetch")
+    f.add_argument("--model", required=True, choices=list(CHECKPOINTS))
+    f.add_argument("--models", required=True, type=Path)
     b = sub.add_parser("bounce")
     b.add_argument("--track", required=True, action="append", nargs=2, metavar=("FILE", "LEVEL"))
     b.add_argument("--out", required=True, type=Path)
     args = p.parse_args()
+    if args.command == "fetch":
+        checkpoint(args.model, args.models)
+        return
     if args.command == "bounce":
         bounce([(path, float(level)) for path, level in args.track], args.out)
         return

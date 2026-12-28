@@ -7,6 +7,10 @@ struct ContentView: View {
     @State private var dropping = false
 
     var body: some View {
+        if model.setup.isShown { Welcome(model: model, setup: model.setup) } else { main }
+    }
+
+    private var main: some View {
         NavigationSplitView {
             Library(model: model).navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 320)
         } detail: {
@@ -25,16 +29,12 @@ struct ContentView: View {
     }
 
     @ViewBuilder private var detail: some View {
-        if !model.engineReady {
-            SetupView(model: model)
-        } else {
-            switch model.phase {
-            case .empty: start
-            case .recording: recording
-            case .ready: ready
-            case .splitting: splitting
-            case .done: MixerView(model: model)
-            }
+        switch model.phase {
+        case .empty: start
+        case .recording: recording
+        case .ready: ready
+        case .splitting: splitting
+        case .done: MixerView(model: model)
         }
     }
 
@@ -69,7 +69,10 @@ struct ContentView: View {
 
     private var start: some View {
         ContentUnavailableView {
-            Label("Drop an Audio File", systemImage: "waveform")
+            VStack(spacing: 14) {
+                Logo(size: 112)
+                Text("Drop an Audio File")
+            }
         } description: {
             Text("Or record what your Mac is playing.")
         } actions: {
@@ -203,28 +206,106 @@ struct LiveWaveform: View {
     }
 }
 
-/// First run: the engine is a Python environment that is downloaded once.
-struct SetupView: View {
+/// The first start, and File, Models: pick what to download and watch it arrive.
+struct Welcome: View {
     let model: AppModel
+    @Bindable var setup: Setup
 
     var body: some View {
-        ContentUnavailableView {
-            Label("Set Up Stems", systemImage: "waveform")
-        } description: {
-            if let step = model.setupStep {
-                Text(step)
-            } else if model.needsUV {
+        let first = !setup.installed.contains(Download.engine.id)
+        VStack(spacing: 0) {
+            Logo(size: 96)
+            Text(first || setup.isRunning ? "Welcome to Stems" : "Models").font(.largeTitle.bold()).padding(.top, 12)
+            Text("Stems splits songs on your Mac. It downloads what it needs once.").foregroundStyle(.secondary).padding(.top, 4)
+            VStack(spacing: 0) {
+                ForEach([.engine] + Download.models) { item in
+                    if item != .engine { Divider().padding(.leading, 44) }
+                    DownloadRow(setup: setup, item: item)
+                }
+            }
+            .background(.quinary, in: .rect(cornerRadius: 12))
+            .padding(.top, 24)
+            footer.padding(.top, 20)
+        }
+        .frame(maxWidth: 480).padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder private var footer: some View {
+        if setup.isRunning {
+            VStack(spacing: 8) {
+                ProgressView(value: Double(setup.done), total: Double(max(1, setup.total))).accessibilityLabel("All downloads")
+                Text("\(size(setup.done)) of about \(size(setup.total))").font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                Button("Stop") { setup.stop() }.buttonStyle(.glass).controlSize(.large).padding(.top, 6)
+            }
+        } else if setup.needsUV {
+            VStack(spacing: 6) {
                 Text("Stems builds its engine with uv. Install it in Terminal, then open Stems again.")
                 Text("brew install uv").font(.body.monospaced()).textSelection(.enabled)
-            } else {
-                Text("Stems downloads its separation engine once, about 1 GB.")
             }
-        } actions: {
-            if model.setupStep != nil {
-                ProgressView().controlSize(.small)
-            } else if !model.needsUV {
-                Button("Download") { Task { await model.setUpEngine() } }.buttonStyle(.glassProminent).controlSize(.large)
+            .multilineTextAlignment(.center)
+        } else {
+            VStack(spacing: 12) {
+                if let problem = setup.problem {
+                    Label(problem, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.red).textSelection(.enabled)
+                }
+                HStack(spacing: 10) {
+                    if setup.installed.contains(Download.engine.id) {
+                        if setup.wanted.isEmpty { done.buttonStyle(.glassProminent).keyboardShortcut(.defaultAction) } else { done.buttonStyle(.glass) }
+                    }
+                    if !setup.wanted.isEmpty {
+                        Button("Download \(size(setup.wanted.reduce(0) { $0 + $1.bytes }))") { Task { await setup.start() } }
+                            .buttonStyle(.glassProminent).keyboardShortcut(.defaultAction)
+                    }
+                }
+                .controlSize(.extraLarge)
+                if !setup.wanted.isEmpty { Text("Models you leave out are downloaded the first time you use them.").font(.callout).foregroundStyle(.secondary) }
             }
         }
+    }
+
+    private var done: some View { Button("Start Splitting") { model.finishSetup() } }
+    private func size(_ bytes: Int64) -> String { bytes.formatted(.byteCount(style: .file)) }
+}
+
+/// One download: a checkbox before, a bar during, a checkmark after.
+struct DownloadRow: View {
+    @Bindable var setup: Setup
+    let item: Download
+
+    var body: some View {
+        let installed = setup.installed.contains(item.id), running = setup.running?.id == item.id
+        HStack(spacing: 12) {
+            Group {
+                if installed {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).accessibilityLabel("Downloaded")
+                } else {
+                    Toggle("Download \(item.name)", isOn: Binding(get: { item == .engine || setup.picked.contains(item.id) },
+                                                                  set: { _ in setup.picked.formSymmetricDifference([item.id]) }))
+                        .labelsHidden().disabled(item == .engine || setup.isRunning)
+                }
+            }
+            .frame(width: 20)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.name)
+                if running { ProgressView(value: setup.fraction(item)).controlSize(.small).accessibilityLabel(item.name) }
+                else { Text(item.detail).font(.callout).foregroundStyle(.secondary) }
+            }
+            Spacer(minLength: 0)
+            Text(running ? setup.fraction(item).formatted(.percent.precision(.fractionLength(0))) : (item == .engine ? "about " : "") + item.bytes.formatted(.byteCount(style: .file)))
+                .font(.callout).foregroundStyle(.secondary).monospacedDigit()
+        }
+        .frame(height: 38)
+        .padding(.horizontal, 12).padding(.vertical, 6)
+    }
+}
+
+/// The app's own icon.
+struct Logo: View {
+    let size: CGFloat
+
+    var body: some View {
+        // By name: NSApp.applicationIconImage can be a saved copy of an older icon.
+        Image(nsImage: NSImage(named: "StemsIcon") ?? NSApp.applicationIconImage).resizable().frame(width: size, height: size).accessibilityHidden(true)
     }
 }

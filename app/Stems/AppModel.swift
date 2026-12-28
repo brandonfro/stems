@@ -28,9 +28,10 @@ import UniformTypeIdentifiers
     /// Something worth saying that isn't a failure.
     private(set) var notice: String?
 
-    // Setting up the engine, once.
-    private(set) var engineReady = Engine.isSetUp
-    private(set) var setupStep: String?
+    /// The welcome screen and its downloads.
+    let setup = Setup()
+    /// Ready to work: the engine is there and the welcome screen is out of the way.
+    var engineReady: Bool { !setup.isShown }
 
     // While splitting.
     private(set) var progress: Double = 0
@@ -50,7 +51,7 @@ import UniformTypeIdentifiers
     @ObservationIgnored private var awake: NSObjectProtocol?
     @ObservationIgnored private var rates: [String: Double] = UserDefaults.standard.dictionary(forKey: "rates") as? [String: Double] ?? [:]
 
-    static let library = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask)[0].appending(path: "Stems")
+    static let library = Engine.debugFolder("library") ?? FileManager.default.urls(for: .musicDirectory, in: .userDomainMask)[0].appending(path: "Stems")
 
     init() {
         player.mixChanged = { [weak self] in self?.saveMix() }
@@ -58,11 +59,18 @@ import UniformTypeIdentifiers
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             MainActor.assumeIsolated { self?.handles(event) ?? false } ? nil : event
         }
+        // Quitting stops the helper too; left alone it would go on splitting or downloading unseen.
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                if let process = self?.process, process.isRunning { process.terminate() }
+                self?.setup.stop()
+            }
+        }
         if engineReady { Task { await loadOptions() } }
     }
 
     private func handles(_ event: NSEvent) -> Bool {
-        guard phase == .done, event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]),
+        guard engineReady, phase == .done, event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]),
               let window = event.window, window === NSApp.mainWindow, window.attachedSheet == nil, NSApp.modalWindow == nil,
               !(window.firstResponder is NSText) else { return false }
         switch event.keyCode {
@@ -83,15 +91,9 @@ import UniformTypeIdentifiers
 
     // MARK: engine
 
-    var needsUV: Bool { !engineReady && Engine.uv == nil }
-
-    func setUpEngine() async {
-        problem = nil; notice = nil
-        setupStep = "Getting ready"
-        let ok = await Engine.setUp { step in Task { @MainActor in self.setupStep = step } }
-        setupStep = nil
-        engineReady = ok && Engine.isSetUp
-        if engineReady { await loadOptions() } else { problem = "The setup didn't finish. Details are in \(Engine.log.path)." }
+    func finishSetup() {
+        setup.isShown = false
+        Task { await loadOptions() }
     }
 
     private func loadOptions() async {
@@ -227,7 +229,7 @@ import UniformTypeIdentifiers
     // MARK: splitting
 
     func split() async {
-        guard let source, let option = options.first(where: { $0.id == choice }) else { return }
+        guard engineReady, let source, let option = options.first(where: { $0.id == choice }) else { return }
         problem = nil; notice = nil
         progress = 0; secondsLeft = estimate(option); status = "Loading the model"
         phase = .splitting

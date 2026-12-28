@@ -14,6 +14,11 @@ import SwiftUI
                 .task {
                     let defaults = UserDefaults.standard
                     if CommandLine.arguments.contains("-dark") { NSApp.appearance = NSAppearance(named: .darkAqua) }
+                    if let models = defaults.string(forKey: "download") {                 // -download <model,model>, with -support <empty folder>
+                        model.setup.picked = Set(models.split(separator: ",").map(String.init))
+                        await model.setup.start()
+                        return
+                    }
                     if let seconds = Double(defaults.string(forKey: "record") ?? "") {     // -record <seconds>
                         model.record()
                         try? await Task.sleep(for: .seconds(seconds))

@@ -1,7 +1,18 @@
+<img src="docs/icon.png" width="128" alt="Stems icon">
+
 # Stems
 
 A Mac app (macOS 27) that splits a song into stems. Open an audio file or record what the Mac is playing, pick how many stems,
 and play, solo or drag out the results.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/mixer-dark.png">
+  <img src="docs/mixer.png" alt="A song split into 12 stems, each on its own track with mute, solo and a fader">
+</picture>
+
+| Choosing how many stems | First start |
+|---|---|
+| ![The options, each with the time it will take](docs/options.png) | ![The welcome screen downloading the engine](docs/setup.png) |
 
 | Path | What |
 |---|---|
@@ -21,14 +32,18 @@ and play, solo or drag out the results.
 The app shows an estimate for the open song beside each option: the song's length times the speed measured on this
 Mac the last time that option ran (the table's figure before then).
 
+"12 stems, best" is slow because of arithmetic, not memory: each 4-second window takes about 170 trillion operations,
+an M3 manages 2 to 3 trillion a second at best, and the 50% overlap does every second of the song twice. A fanless Mac also
+slows by about a quarter once it is warm.
+
 ## How it works
 
-- **Engine.** On first run the app builds a Python 3.12 environment with `uv` in
-  `~/Library/Application Support/Stems/engine` (PyTorch, Demucs, DeFormer) and downloads each model the first time
-  it is used, into `~/Library/Application Support/Stems/models`. DeFormer's checkpoints are checked against their
-  published SHA-256.
-- **DeFormer on a Mac.** The released forward pass holds all 12 stems in memory at once and was built for 80 GB
-  GPUs. The engine runs the same weights one stem and a few frequency rows at a time, in half precision, in about
+- **First start.** A welcome screen downloads the engine and the models you pick, with a progress bar for each. File,
+  Models… brings it back. A model left out is downloaded the first time it is used.
+- **Engine.** A Python 3.12 environment built with `uv` in `~/Library/Application Support/Stems/engine` (PyTorch, Demucs,
+  DeFormer). Models go in `~/Library/Application Support/Stems/models` and are checked against their published SHA-256.
+- **DeFormer on a Mac.** The released forward pass holds all 12 stems in memory at once: about 17 GB in half precision
+  (counted, not run), or 94 GB where attention is not memory-efficient. The engine runs the same weights one stem and a few frequency rows at a time, in half precision, in about
   9 GB.
 - **Recording.** A Core Audio process tap records the system mix to a 24-bit WAV in
   `~/Music/Stems/Recordings`. No driver is installed; macOS asks once for permission.

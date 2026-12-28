@@ -28,10 +28,8 @@ struct FileCommands: View {
         Button("Export to Logic…") { model.exportToLogic() }.keyboardShortcut("e").disabled(model.phase != .done)
         Button("Move to Trash") { if let project = model.current { model.trash(project) } }
             .keyboardShortcut(.delete).disabled(model.phase != .done || model.current == nil)
-        if !model.engineReady {
-            Divider()
-            Button("Download Engine") { Task { await model.setUpEngine() } }.disabled(model.needsUV || model.setupStep != nil)
-        }
+        Divider()
+        Button("Models…") { model.player.pause(); model.setup.look(); model.setup.isShown = true }.disabled(busy || !model.engineReady)
     }
 }
 

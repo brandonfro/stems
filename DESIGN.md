@@ -9,4 +9,5 @@ It should look like an app Apple ships with macOS 27. Notes is the reference for
 - **Selected tracks** have the accent color at 22% behind their name and controls.
 - **Waveforms:** rounded bars, 2 pt wide and 1 pt apart (`Bars`), for tracks and for recording.
 - **Icon:** three stems of the same length stacked down the tile, each overlapping the one below (asked for by the user, 2026-12-28). Drawn like the tracks in the app: pale lanes with rounded bars, in the first three track colors. No heavy blocks of color, no source file, and no bar is cut by an overlap.
+- **Welcome screen:** the icon, one list of downloads, one button. A bar appears only on the row that is downloading, with one bar for everything below. The icon also stands on the empty start screen.
 - **Menus:** everything on screen is also in the menu bar.
