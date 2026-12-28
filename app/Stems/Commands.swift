@@ -57,9 +57,20 @@ struct MixCommands: View {
         let player = model.player
         let open = model.phase == .done
         Button(player.isPlaying ? "Pause" : "Play") { player.toggle() }.keyboardShortcut(open ? KeyboardShortcut(.space, modifiers: []) : nil).disabled(!open)
-        Button("Go to Beginning") { player.seek(to: 0) }.keyboardShortcut(open ? KeyboardShortcut(.return, modifiers: []) : nil).disabled(!open)
-        Button("Back 10 Seconds") { player.seek(to: player.position - 10) }.keyboardShortcut(.leftArrow).disabled(!open)
-        Button("Forward 10 Seconds") { player.seek(to: player.position + 10) }.keyboardShortcut(.rightArrow).disabled(!open)
+        Button("Go to Beginning") { model.goToBeginning() }.keyboardShortcut(open ? KeyboardShortcut(.return, modifiers: []) : nil).disabled(!open)
+        Button("Back 10 Seconds") { model.skip(-10) }.keyboardShortcut(open ? KeyboardShortcut(",", modifiers: []) : nil).disabled(!open)
+        Button("Forward 10 Seconds") { model.skip(10) }.keyboardShortcut(open ? KeyboardShortcut(".", modifiers: []) : nil).disabled(!open)
+        Divider()
+        Toggle("Loop", isOn: Binding(get: { player.loop?.isOn == true }, set: { _ in model.toggleLoop() }))
+            .keyboardShortcut(open ? KeyboardShortcut("c", modifiers: []) : nil).disabled(!open)
+        Button("Start Loop at Playhead") { player.setLoopStart() }.disabled(!open)
+        Button("End Loop at Playhead") { player.setLoopEnd() }.disabled(!open)
+        Button("Remove Loop") { player.setLoop(nil) }.disabled(!open || player.loop == nil)
+        Divider()
+        Button("Zoom In") { model.timeline.zoom(by: 1.5, playhead: player.position) }.keyboardShortcut(.rightArrow).disabled(!open || !model.timeline.canZoomIn)
+        Button("Zoom Out") { model.timeline.zoom(by: 1 / 1.5, playhead: player.position) }.keyboardShortcut(.leftArrow).disabled(!open || !model.timeline.isZoomed)
+        Button(player.loop?.isOn == true && !model.timeline.isZoomed ? "Zoom to Loop" : "Show Whole Song") { model.zoomToFit() }
+            .keyboardShortcut(open ? KeyboardShortcut("z", modifiers: []) : nil).disabled(!open)
         Divider()
         if open {
             ForEach(model.stems) { stem in

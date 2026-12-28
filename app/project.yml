@@ -9,8 +9,8 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
-    MARKETING_VERSION: "0.7"
-    CURRENT_PROJECT_VERSION: "7"  # raise it with each install
+    MARKETING_VERSION: "0.8"
+    CURRENT_PROJECT_VERSION: "8"  # raise it with each install
     DEVELOPMENT_TEAM: KJQR5GY4G2
     CODE_SIGN_STYLE: Automatic
 targets:
@@ -21,6 +21,18 @@ targets:
       - Stems
       - path: ../engine/stems_engine.py
         buildPhase: resources
+    postBuildScripts:
+      # What package.sh gathers in Extras, which isn't in git: projects that come with the app, and uv for a Mac without it.
+      - name: Add extras
+        basedOnDependencyAnalysis: false
+        script: |
+          app="$TARGET_BUILD_DIR/$WRAPPER_NAME/Contents"
+          rm -rf "$app/Resources/Baked" "$app/MacOS/uv"
+          if [ -d "$SRCROOT/Extras/Baked" ]; then ditto "$SRCROOT/Extras/Baked" "$app/Resources/Baked"; fi
+          if [ -f "$SRCROOT/Extras/uv" ]; then
+            install -m 755 "$SRCROOT/Extras/uv" "$app/MacOS/uv"
+            codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --timestamp=none "$app/MacOS/uv"
+          fi
     info:
       path: Stems/Info.plist
       properties:
@@ -40,3 +52,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: StemsIcon
         ENABLE_HARDENED_RUNTIME: NO
         ENABLE_APP_SANDBOX: NO
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+      configs:
+        Release:
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO

@@ -42,7 +42,11 @@ import SwiftUI
                     }
                     if let song = defaults.string(forKey: "project") {                    // -project <song>
                         if let project = model.projects.first(where: { $0.song == song }) { model.open(project) }
-                        if CommandLine.arguments.contains("-play") { model.player.play() }
+                        // -view <from,to> zooms in, -loop <from,to> sets a loop.
+                        func pair(_ name: String) -> [Double]? { defaults.string(forKey: name).map { $0.split(separator: ",").compactMap { Double($0) } }.flatMap { $0.count == 2 ? $0 : nil } }
+                        if let loop = pair("loop") { model.player.setLoop(Loop(start: loop[0], end: loop[1])) }
+                        if let view = pair("view") { model.timeline.show(view[0], view[1]) }
+                        if CommandLine.arguments.contains("-play") { model.player.toggle() }
                         return
                     }
                     guard let path = defaults.string(forKey: "open") else { return }

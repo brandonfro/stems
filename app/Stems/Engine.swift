@@ -9,6 +9,9 @@ nonisolated struct SplitOption: Sendable, Identifiable, Decodable, Hashable {
     /// Processing seconds per second of audio on the Mac the engine was first timed on.
     let rate: Double
     let stems: [String]
+    let modelName: String
+    let overlap: Double
+    var recipe: Recipe { Recipe(option: id, model: modelName, overlap: overlap) }
 }
 
 nonisolated struct Stem: Sendable, Identifiable, Hashable {
@@ -58,7 +61,7 @@ nonisolated enum Engine {
     static var isSetUp: Bool { FileManager.default.isExecutableFile(atPath: python.path) && !FileManager.default.fileExists(atPath: unfinished.path) }
 
     static var uv: URL? {
-        ["/opt/homebrew/bin/uv", "/usr/local/bin/uv", NSHomeDirectory() + "/.local/bin/uv", NSHomeDirectory() + "/.cargo/bin/uv"]
+        [Bundle.main.url(forAuxiliaryExecutable: "uv")?.path ?? "", "/opt/homebrew/bin/uv", "/usr/local/bin/uv", NSHomeDirectory() + "/.local/bin/uv", NSHomeDirectory() + "/.cargo/bin/uv"]
             .first { FileManager.default.isExecutableFile(atPath: $0) }.map { URL(filePath: $0) }
     }
 
@@ -102,12 +105,13 @@ nonisolated enum Engine {
             }
         }
         defer { watcher.cancel(); try? files.removeItem(at: cache) }
-        let packages = ["torch", "torchaudio", "soundfile", "numpy", "demucs",
-                        "deformer @ git+https://github.com/facebookresearch/DeFormer"]
+        // The versions Stems was last tried with. DeFormer comes as an archive, since a Mac without Xcode has no git.
+        let packages = ["torch==2.16.0", "torchaudio==2.11.1", "soundfile==0.14.0", "numpy==2.5.5", "demucs==4.1.0",
+                        "deformer @ https://github.com/facebookresearch/DeFormer/archive/479901744958475bca09d0c1e52ae088752fb056.zip"]
         // One process for both steps, so stopping it stops the setup.
-        let steps = #""$1" venv --python 3.12 --clear "$2" && exec "$1" pip install --python "$2/bin/python" "${@:3}""#
+        let steps = #""$1" venv --managed-python --python 3.12 --clear "$2" && exec "$1" pip install --python "$2/bin/python" "${@:3}""#
         let status = await run(URL(filePath: "/bin/bash"), ["-c", steps, "setup", uv.path, venv.path] + packages, process: process,
-                               environment: ["UV_CACHE_DIR": cache.path]) { _ in }
+                               environment: ["UV_CACHE_DIR": cache.path, "UV_PYTHON_INSTALL_DIR": home.appending(path: "python").path]) { _ in }
         try? files.removeItem(at: status == 0 ? unfinished : venv)
         return status == 0
     }

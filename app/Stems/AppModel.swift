@@ -23,7 +23,7 @@ import UniformTypeIdentifiers
     var selected: Set<String> = []
     private(set) var isBouncing = false
     /// Finished splits kept in the library, newest first.
-    private(set) var projects = Project.all(in: AppModel.library)
+    private(set) var projects: [Project] = []
     private(set) var problem: String?
     /// Something worth saying that isn't a failure.
     private(set) var notice: String?
@@ -44,6 +44,8 @@ import UniformTypeIdentifiers
     private(set) var levels: [Float] = []
 
     let player = StemPlayer()
+    /// The part of the song on screen.
+    let timeline = Timeline()
     @ObservationIgnored private let recorder = SystemAudioRecorder()
     @ObservationIgnored private var recordingURL: URL?
     @ObservationIgnored private var meter: Timer?
@@ -54,6 +56,8 @@ import UniformTypeIdentifiers
     static let library = Engine.debugFolder("library") ?? FileManager.default.urls(for: .musicDirectory, in: .userDomainMask)[0].appending(path: "Stems")
 
     init() {
+        Project.unpack(into: Self.library)
+        projects = Project.all(in: Self.library)
         player.mixChanged = { [weak self] in self?.saveMix() }
         // Space and Return work as in Logic wherever the focus is; as menu shortcuts alone, a focused list or button takes them.
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -70,23 +74,48 @@ import UniformTypeIdentifiers
     }
 
     private func handles(_ event: NSEvent) -> Bool {
-        guard engineReady, phase == .done, event.modifierFlags.isDisjoint(with: [.command, .option, .control, .shift]),
+        let keys = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        guard engineReady, phase == .done, keys.isEmpty || keys == .command,
               let window = event.window, window === NSApp.mainWindow, window.attachedSheet == nil, NSApp.modalWindow == nil,
               !(window.firstResponder is NSText) else { return false }
+        if keys == .command {      // the menu's own copy of these can be asleep until the menu is first opened
+            switch event.keyCode {
+            case 123: timeline.zoom(by: 1 / 1.5, playhead: player.position)
+            case 124: timeline.zoom(by: 1.5, playhead: player.position)
+            default: return false
+            }
+            return true
+        }
         switch event.keyCode {
         case 49: if !event.isARepeat { player.toggle() }      // Space
-        case 36, 76: player.seek(to: 0)                       // Return, Enter
-        default: return false
+        case 36, 76: goToBeginning()                          // Return, Enter
+        default:
+            switch event.charactersIgnoringModifiers {
+            case "c": if !event.isARepeat { toggleLoop() }
+            case "z": if !event.isARepeat { zoomToFit() }
+            case ",": skip(-10)
+            case ".": skip(10)
+            default: return false
+            }
         }
         return true
     }
 
+    func skip(_ seconds: Double) { player.seek(to: player.position + seconds); timeline.reveal(player.position) }
+    func goToBeginning() { player.goToBeginning(); timeline.reveal(player.position) }
+    func toggleLoop() { player.toggleLoop(in: timeline.start...timeline.end) }
+
+    /// Shows the loop when it is on and isn't what is on screen already, and otherwise the whole song.
+    func zoomToFit() {
+        if let loop = player.loop, loop.isOn, !timeline.isZoomed { timeline.show(loop.start, loop.end) } else { timeline.showAll() }
+    }
+
     private func saveMix() {
         guard var project = current else { return }
-        project.mix = player.mix
+        project.mix = player.mix; project.loop = player.loop
         current = project
         project.write()
-        if let index = projects.firstIndex(where: { $0.id == project.id }) { projects[index].mix = project.mix }
+        if let index = projects.firstIndex(where: { $0.id == project.id }) { projects[index] = project }
     }
 
     // MARK: engine
@@ -99,6 +128,12 @@ import UniformTypeIdentifiers
     private func loadOptions() async {
         options = await Engine.options()
         if !options.contains(where: { $0.id == choice }), let first = options.first { choice = first.id }
+        // Splits from before 0.8 didn't say how they were made, but their folder has the option's name.
+        for index in projects.indices where projects[index].made == nil {
+            guard let option = options.first(where: { $0.name == projects[index].option }) else { continue }
+            projects[index].note(option.recipe)
+            if current?.id == projects[index].id { current?.made = option.recipe }
+        }
     }
 
     // MARK: time estimates
@@ -153,8 +188,9 @@ import UniformTypeIdentifiers
         stems = project.stems
         current = project
         showsQuiet = false; selected = []
-        player.load(stems, mix: project.mix)
+        player.load(stems, mix: project.mix, loop: project.loop)
         duration = player.duration
+        timeline.reset(duration: duration)
         phase = .done
     }
 
@@ -279,12 +315,13 @@ import UniformTypeIdentifiers
         guard phase == .splitting else { return }      // cancelled
         if let finished, !finished.isEmpty {
             stems = finished
-            let project = Project(folder: out, source: source, stems: finished)
+            let project = Project(folder: out, source: source, stems: finished, made: option.recipe)
             project.write()
             current = project
             showsQuiet = false; selected = []
             projects = Project.all(in: Self.library)
             player.load(finished)
+            timeline.reset(duration: player.duration)
             phase = .done
             NSApp.requestUserAttention(.informationalRequest)
         } else {

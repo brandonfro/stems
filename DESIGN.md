@@ -8,6 +8,8 @@ It should look like an app Apple ships with macOS 27. Notes is the reference for
 - **What can be heard is in color, what can't is gray**, name and waveform alike. Mute on is solid blue with a white M, solo on is solid yellow with a black S, in front or not (`TrackSwitch`).
 - **Selected tracks** have the accent color at 22% behind their name and controls.
 - **Waveforms:** rounded bars, 2 pt wide and 1 pt apart (`Bars`), for tracks and for recording.
+- **Loop:** as Logic's cycle area. A strip above the times holds it, solid yellow when on and gray when off, with a 1 pt yellow line down the tracks at each end.
+- **Zoom:** the bars keep their size at any zoom; only the song under them stretches. The scroll bar above the playback capsule is there only while zoomed in.
 - **Icon:** three stems of the same length stacked down the tile, each overlapping the one below (asked for by the user, 2026-12-28). Drawn like the tracks in the app: pale lanes with rounded bars, in the first three track colors. No heavy blocks of color, no source file, and no bar is cut by an overlap.
 - **Welcome screen:** the icon, one list of downloads, one button. A bar appears only on the row that is downloading, with one bar for everything below. The icon also stands on the empty start screen.
 - **Menus:** everything on screen is also in the menu bar.

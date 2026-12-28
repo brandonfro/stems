@@ -28,17 +28,17 @@ from pathlib import Path
 # on an M3 MacBook with 16 GB; the app replaces it with this Mac's own figure after the first run of an option.
 OPTIONS = [
     {"id": "demucs4", "name": "4 stems", "detail": "Drums, bass, vocals and everything else.",
-     "family": "demucs", "model": "htdemucs", "overlap": 0.25, "rate": 0.09,
+     "family": "demucs", "modelName": "Demucs htdemucs", "model": "htdemucs", "overlap": 0.25, "rate": 0.09,
      "stems": ["drums", "bass", "other", "vocals"]},
     {"id": "demucs6", "name": "6 stems", "detail": "Adds guitar and piano.",
-     "family": "demucs", "model": "htdemucs_6s", "overlap": 0.25, "rate": 0.08,
+     "family": "demucs", "modelName": "Demucs htdemucs_6s", "model": "htdemucs_6s", "overlap": 0.25, "rate": 0.08,
      "stems": ["drums", "bass", "other", "vocals", "guitar", "piano"]},
     {"id": "deformer_s_quick", "name": "12 stems", "detail": "Twelve instrument families.",
-     "family": "deformer", "model": "deformer_s", "overlap": 0.1, "rate": 16.0},
+     "family": "deformer", "modelName": "DeFormer-S", "model": "deformer_s", "overlap": 0.1, "rate": 16.0},
     {"id": "deformer_s", "name": "12 stems, smoother", "detail": "Each moment is separated twice and blended.",
-     "family": "deformer", "model": "deformer_s", "overlap": 0.5, "rate": 30.0},
+     "family": "deformer", "modelName": "DeFormer-S", "model": "deformer_s", "overlap": 0.5, "rate": 30.0},
     {"id": "deformer_m", "name": "12 stems, best", "detail": "The larger model.",
-     "family": "deformer", "model": "deformer_m", "overlap": 0.5, "rate": 56.0},
+     "family": "deformer", "modelName": "DeFormer-M", "model": "deformer_m", "overlap": 0.5, "rate": 56.0},
 ]
 DEFORMER_STEMS = ["drums", "bass", "vocals", "piano", "ac_guitar", "e_guitar", "wind", "pitched_perc", "keys",
                   "sitar", "sfx", "strings"]

@@ -5,6 +5,8 @@ struct MixerView: View {
     @Bindable var model: AppModel
     /// Where the playhead is being dragged to, until the mouse is let go.
     @State private var scrub: Double?
+    /// The loop while it is being dragged.
+    @State private var draft: Loop?
     /// The track last clicked, where a Shift-click starts from.
     @State private var anchor: String?
 
@@ -13,7 +15,7 @@ struct MixerView: View {
     private static let colors: [Color] = [.blue, .green, .orange, .purple, .red, .teal, .yellow, .pink, .indigo, .mint, .cyan, .brown]
 
     var body: some View {
-        let player = model.player
+        let player = model.player, timeline = model.timeline
         let quiet = model.stems.filter(\.isQuiet)
         let shown = model.showsQuiet || quiet.count == model.stems.count ? model.stems : model.stems.filter { !$0.isQuiet }
         ScrollView {
@@ -30,11 +32,12 @@ struct MixerView: View {
                     .frame(width: Self.headerWidth)
                     VStack(spacing: 0) {
                         ForEach(shown) { stem in
-                            WaveformLane(peaks: player.waveforms[stem.name] ?? [], color: color(of: stem), audible: player.isAudible(stem.name))
+                            WaveformLane(waveform: player.waveforms[stem.name], timeline: timeline, color: color(of: stem), audible: player.isAudible(stem.name))
                                 .frame(height: Self.rowHeight)
                         }
                     }
-                    .overlay { Playhead(player: player, scrub: $scrub) }
+                    .overlay { Playhead(player: player, timeline: timeline, scrub: $scrub, draft: draft) }
+                    .overlay { TimelineGestures(timeline: timeline) { player.position } }
                 }
                 if !model.showsQuiet, !quiet.isEmpty, quiet.count < model.stems.count {
                     Button("Show \(quiet.count) quiet stem\(quiet.count == 1 ? "" : "s")") { model.showsQuiet = true }
@@ -46,10 +49,15 @@ struct MixerView: View {
             .padding(.trailing, 20).padding(.top, 4)
         }
         .safeAreaBar(edge: .top, spacing: 0) {
-            Ruler(duration: player.duration).frame(height: 26)
+            Ruler(player: player, timeline: timeline, scrub: $scrub, draft: $draft).frame(height: 42)
                 .padding(.leading, Self.headerWidth).padding(.trailing, 20).padding(.bottom, 4)
         }
-        .safeAreaInset(edge: .bottom) { Transport(player: player, scrub: scrub).padding(.bottom, 16) }
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 6) {
+                TimelineScroller(timeline: timeline, player: player).padding(.leading, Self.headerWidth).padding(.trailing, 20)
+                Transport(model: model, scrub: scrub).padding(.bottom, 16)
+            }
+        }
         .toolbar {
             if model.source != nil {
                 ToolbarItem { Button("Split Again", systemImage: "arrow.trianglehead.2.clockwise") { model.again() }.help("Split Again") }
@@ -86,14 +94,19 @@ struct MixerView: View {
 
 /// Playback, floating over the tracks.
 struct Transport: View {
-    let player: StemPlayer
+    let model: AppModel
     let scrub: Double?
 
     var body: some View {
+        let player = model.player, looping = player.loop?.isOn == true
         HStack(spacing: 16) {
-            Button("Go to Beginning", systemImage: "backward.end.fill") { player.seek(to: 0) }.help("Go to Beginning")
+            Button("Go to Beginning", systemImage: "backward.end.fill") { model.goToBeginning() }.help("Go to Beginning")
             Button(player.isPlaying ? "Pause" : "Play", systemImage: player.isPlaying ? "pause.fill" : "play.fill") { player.toggle() }
                 .font(.title2).frame(width: 24).help(player.isPlaying ? "Pause" : "Play")
+            Button("Loop", systemImage: "repeat") { model.toggleLoop() }
+                .foregroundStyle(looping ? AnyShapeStyle(.black) : AnyShapeStyle(.primary))
+                .frame(width: 26, height: 26).background(looping ? AnyShapeStyle(.yellow) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 7))
+                .help(looping ? "Turn Loop Off (C)" : "Loop (C)").accessibilityAddTraits(looping ? .isSelected : [])
             HStack(spacing: 4) {
                 Text(AppModel.clock(scrub ?? player.position))
                 Text("/ " + AppModel.clock(player.duration)).foregroundStyle(.secondary)
@@ -170,68 +183,28 @@ nonisolated enum Bars {
     }
 }
 
-/// One stem drawn as a region, gray while it can't be heard.
+/// One stem drawn as a region, gray while it can't be heard. Its bars stay put in the song, so they slide as it scrolls.
 struct WaveformLane: View {
-    let peaks: [Float]
+    let waveform: Waveform?
+    let timeline: Timeline
     let color: Color
     let audible: Bool
 
     var body: some View {
+        let start = timeline.start, span = timeline.span, duration = timeline.duration
         Canvas { context, size in
-            let columns = Bars.count(in: size.width)
-            guard peaks.count > 1, columns > 1 else { return }
-            context.fill(Bars.path(columns, in: size) { column in
-                let from = column * peaks.count / columns
-                let to = min(peaks.count, max(from + 1, (column + 1) * peaks.count / columns))
-                return peaks[from..<to].max() ?? 0
+            guard size.width > 0 else { return }
+            let scale = size.width / span
+            let region = CGRect(x: -start * scale, y: 0, width: duration * scale, height: size.height)
+            context.fill(Path(roundedRect: region, cornerRadius: 8), with: .color(audible ? color.opacity(0.2) : .gray.opacity(0.1)))
+            guard let waveform else { return }
+            context.clip(to: Path(roundedRect: region, cornerRadius: 8))
+            let seconds = 3 / scale, first = Int(start / seconds), count = Bars.count(in: min(size.width + 6, region.maxX))
+            context.translateBy(x: CGFloat(first) * 3 - start * scale, y: 4)
+            context.fill(Bars.path(count, in: CGSize(width: size.width, height: size.height - 8)) { bar in
+                waveform.loudest(from: Double(first + bar) * seconds, to: Double(first + bar + 1) * seconds)
             }, with: .color(audible ? color : .gray.opacity(0.5)))
         }
-        .padding(.vertical, 4)
-        .background(audible ? color.opacity(0.2) : .gray.opacity(0.1), in: .rect(cornerRadius: 8))
-        .clipShape(.rect(cornerRadius: 8))
         .padding(.vertical, 2)
-    }
-}
-
-/// The line showing where playback is. Click or drag anywhere on the tracks to move it.
-struct Playhead: View {
-    let player: StemPlayer
-    @Binding var scrub: Double?
-
-    var body: some View {
-        GeometryReader { box in
-            let length = max(player.duration, 0.1)
-            Rectangle().fill(.primary).frame(width: 1)
-                .offset(x: box.size.width * (scrub ?? player.position) / length)
-                .allowsHitTesting(false)
-            Color.clear.contentShape(Rectangle())
-                .gesture(DragGesture(minimumDistance: 0)
-                    .onChanged { scrub = min(length, max(0, $0.location.x / box.size.width * length)) }
-                    .onEnded { _ in
-                        if let scrub { player.seek(to: scrub) }
-                        scrub = nil
-                    })
-        }
-    }
-}
-
-/// Times along the top of the tracks.
-struct Ruler: View {
-    let duration: Double
-
-    var body: some View {
-        Canvas { context, size in
-            guard duration > 0, size.width > 0 else { return }
-            let step = [1.0, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1800].first { $0 / duration * size.width >= 64 } ?? 3600
-            var time = 0.0
-            while time < duration {
-                let x = time / duration * size.width
-                context.fill(Path(CGRect(x: x, y: size.height - 6, width: 1, height: 6)), with: .color(.secondary.opacity(0.6)))
-                context.draw(Text(AppModel.clock(time)).font(.caption).foregroundStyle(.secondary),
-                             at: CGPoint(x: x + 4, y: size.height - 12), anchor: .leading)
-                time += step
-            }
-        }
-        .accessibilityHidden(true)
     }
 }

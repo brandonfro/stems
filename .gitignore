@@ -5,3 +5,5 @@ app/Stems.xcodeproj/
 app/Stems/Info.plist
 __pycache__/
 .DS_Store
+app/Extras/
+dist/

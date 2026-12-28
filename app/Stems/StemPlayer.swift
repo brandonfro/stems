@@ -9,18 +9,22 @@ import Observation
     private(set) var mix = Mix()
     var muted: Set<String> { mix.muted }
     var soloed: Set<String> { mix.soloed }
-    /// Each stem's outline for drawing: its loudest sample in each of a fixed number of slices. Filled in after loading.
-    private(set) var waveforms: [String: [Float]] = [:]
+    /// The stretch that repeats while it is on.
+    private(set) var loop: Loop?
+    /// Each stem's outline for drawing. Filled in after loading.
+    private(set) var waveforms: [String: Waveform] = [:]
 
     @ObservationIgnored private let engine = AVAudioEngine()
     @ObservationIgnored private var tracks: [(name: String, node: AVAudioPlayerNode, file: AVAudioFile)] = []
     @ObservationIgnored private var startedAt: Double = 0     // song position when playback last started
     @ObservationIgnored private var clock: Timer?
-    /// Called whenever a fader, mute or solo is changed by hand.
+    /// The loop being played, when there is one, and how many times round have been handed to the audio engine.
+    @ObservationIgnored private var round: (loop: Loop, queued: Int)?
+    /// Called whenever a fader, mute, solo or the loop is changed by hand.
     @ObservationIgnored var mixChanged: (() -> Void)?
     @ObservationIgnored private var drawing: Task<Void, Never>?
 
-    func load(_ stems: [Stem], mix: Mix = Mix()) {
+    func load(_ stems: [Stem], mix: Mix = Mix(), loop: Loop? = nil) {
         stop()
         tracks.forEach { engine.detach($0.node) }
         tracks = stems.compactMap { stem in
@@ -33,39 +37,111 @@ import Observation
         duration = tracks.map { Double($0.file.length) / $0.file.processingFormat.sampleRate }.max() ?? 0
         position = 0; waveforms = [:]
         self.mix = mix
+        self.loop = loop.flatMap { $0.end <= duration + 0.01 && $0.end - $0.start >= Loop.shortest * 0.9 ? $0 : nil }
         applyVolumes()
         drawing?.cancel()
         drawing = Task { [weak self] in
             for stem in stems {
-                let peaks = await Task.detached(priority: .userInitiated) { Waveform.peaks(of: stem.url) }.value
+                let peaks = await Task.detached(priority: .userInitiated) { Waveform(of: stem.url) }.value
                 guard !Task.isCancelled else { return }
                 self?.waveforms[stem.name] = peaks
             }
         }
     }
 
-    func toggle() { isPlaying ? pause() : play() }
+    /// Starts from the loop when it is on and the playhead is outside it, as in Logic.
+    func toggle() {
+        if isPlaying { pause(); return }
+        if let loop, loop.isOn, position < loop.start || position >= loop.end - 0.01 { position = loop.start }
+        play()
+    }
 
+    /// Return: back to the start of the loop when it is on, and from there to the start of the song.
+    func goToBeginning() {
+        if let loop, loop.isOn, position > loop.start + 0.01 { seek(to: loop.start) } else { seek(to: 0) }
+    }
+
+    /// Plays on from the playhead. Before or inside a loop that is on, it goes round; past it, on to the end.
     func play() {
         guard !tracks.isEmpty else { return }
         if position >= duration - 0.05 { position = 0 }
         try? engine.start()
         // Every stem starts from the same frame at the same moment a little ahead, so they stay sample-aligned.
         let begin = AVAudioTime(hostTime: mach_absolute_time() + AVAudioTime.hostTime(forSeconds: 0.08))
+        startedAt = position
+        round = loop.flatMap { $0.isOn && position < $0.end - 0.01 ? ($0, 0) : nil }
+        tracks.forEach { $0.node.stop() }
+        if round != nil { queueRounds(played: 0) }
         for track in tracks {
             let rate = track.file.processingFormat.sampleRate
             let frame = AVAudioFramePosition(position * rate)
-            guard frame < track.file.length else { continue }
-            track.node.stop()
-            track.node.scheduleSegment(track.file, startingFrame: frame, frameCount: AVAudioFrameCount(track.file.length - frame), at: nil)
+            if round == nil {
+                guard frame < track.file.length else { continue }
+                track.node.scheduleSegment(track.file, startingFrame: frame, frameCount: AVAudioFrameCount(track.file.length - frame), at: nil)
+            }
             try? track.node.playAudio(at: begin)
         }
-        startedAt = position
         isPlaying = true
         clock?.invalidate()
-        clock = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+        let clock = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
+        RunLoop.main.add(clock, forMode: .common)      // so it runs on while a menu is open or a fader is held
+        self.clock = clock
+    }
+
+    /// Hands the audio engine the next times round the loop, ten seconds ahead. Each starts on the exact sample where the
+    /// last one ends, so there is no gap.
+    private func queueRounds(played: Double) {
+        guard var round else { return }
+        let first = round.loop.end - startedAt, length = round.loop.end - round.loop.start
+        while round.queued < 2 || first + Double(round.queued - 1) * length < played + 10 {
+            for track in tracks {
+                let rate = track.file.processingFormat.sampleRate
+                func frame(_ time: Double) -> AVAudioFramePosition { AVAudioFramePosition((time * rate).rounded()) }
+                let end = frame(round.loop.end), from = round.queued == 0 ? frame(startedAt) : frame(round.loop.start)
+                let when = round.queued == 0 ? 0 : end - frame(startedAt) + AVAudioFramePosition(round.queued - 1) * (end - frame(round.loop.start))
+                let count = min(end, track.file.length) - from
+                guard count > 0 else { continue }
+                track.node.scheduleSegment(track.file, startingFrame: from, frameCount: AVAudioFrameCount(count),
+                                           at: AVAudioTime(sampleTime: when, atRate: rate))
+            }
+            round.queued += 1
+        }
+        self.round = round
+    }
+
+    /// Sets the loop, or takes it away. While playing, playback carries on from where it is.
+    func setLoop(_ new: Loop?) {
+        guard new != loop else { return }
+        let matters = new?.isOn == true || loop?.isOn == true
+        loop = new
+        if isPlaying, matters { pause(); play() }
+        mixChanged?()
+    }
+
+    /// Turns the loop on or off. With none set yet, it is the stretch on screen.
+    func toggleLoop(in view: ClosedRange<Double>) {
+        guard !tracks.isEmpty else { return }
+        var new = loop ?? Loop(start: view.lowerBound, end: min(view.upperBound, duration), isOn: false)
+        guard new.end - new.start >= Loop.shortest * 0.9 else { return }
+        new.isOn.toggle()
+        setLoop(new)
+    }
+
+    /// Puts one end of the loop at the playhead. An end that would come before the other takes it along.
+    func setLoopStart() {
+        let start = min(position, duration - Loop.shortest)
+        guard start >= 0 else { return }
+        let end = loop.map(\.end) ?? duration
+        setLoop(Loop(start: start, end: end >= start + Loop.shortest ? end : duration, isOn: true))
+    }
+
+    func setLoopEnd() {
+        let end = max(position, Loop.shortest)
+        guard end <= duration else { return }
+        let start = loop.map(\.start) ?? 0
+        setLoop(Loop(start: start <= end - Loop.shortest ? start : 0, end: end, isOn: true))
     }
 
     func pause() {
@@ -109,13 +185,17 @@ import Observation
     /// Runs while playing: follows the audio, and stops at the end of the song.
     private func tick() {
         readPosition()
-        if isPlaying, position >= duration - 0.02 { pause(); position = duration }
+        if isPlaying, round == nil, position >= duration - 0.02 { pause(); position = duration }
     }
 
     /// Reads how far the audio has actually played. Never stops playback itself, so `pause` can call it.
     private func readPosition() {
         guard isPlaying, let track = tracks.first, let render = track.node.lastRenderTime,
               let played = track.node.playerTime(forNodeTime: render) else { return }
-        position = min(duration, startedAt + max(0, Double(played.sampleTime) / played.sampleRate))
+        let time = max(0, Double(played.sampleTime) / played.sampleRate)
+        guard let loop = round?.loop else { position = min(duration, startedAt + time); return }
+        let past = time - (loop.end - startedAt)
+        position = past < 0 ? startedAt + time : loop.start + past.truncatingRemainder(dividingBy: loop.end - loop.start)
+        queueRounds(played: time)
     }
 }

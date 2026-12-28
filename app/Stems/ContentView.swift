@@ -49,7 +49,7 @@ struct ContentView: View {
     private var subtitle: String {
         switch model.phase {
         case .empty, .recording: ""
-        case .done: "\(model.stems.count) stems, \(AppModel.clock(model.duration))"
+        case .done: (model.current?.made.map { $0.summary + ", " } ?? "") + "\(model.stems.count) stems, \(AppModel.clock(model.duration))"
         default: AppModel.clock(model.duration)
         }
     }
@@ -139,9 +139,10 @@ struct Library: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(project.song).fontWeight(.medium).lineLimit(1)
                     Text(project.option).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                    if let made = project.made { Text(made.summary).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                 }
                 .padding(.vertical, 4)
-                .help(project.song)
+                .help(project.song + (project.made.map { "\nMade with " + $0.summary } ?? ""))
                 .contextMenu {
                     Button("Show in Finder") { model.showInFinder(project) }
                     Button("Move to Trash") { model.trash(project) }

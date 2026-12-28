@@ -5,10 +5,7 @@
 A Mac app (macOS 27) that splits a song into stems. Open an audio file or record what the Mac is playing, pick how many stems,
 and play, solo or drag out the results.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/mixer-dark.png">
-  <img src="docs/mixer.png" alt="A song split into 12 stems, each on its own track with mute, solo and a fader">
-</picture>
+![A song split into 12 stems, each on its own track with mute, solo and a fader, with a loop set above them](docs/mixer.png)
 
 | Choosing how many stems | First start |
 |---|---|
@@ -36,6 +33,16 @@ Mac the last time that option ran (the table's figure before then).
 an M3 manages 2 to 3 trillion a second at best, and the 50% overlap does every second of the song twice. A fanless Mac also
 slows by about a quarter once it is warm.
 
+## Putting it on another Mac
+
+`./package.sh "Bobbi Humphrey - My Little Girl"` builds `dist/Stems <version>.zip`, with the projects you name inside: they
+appear in the other Mac's library when Stems first opens there. That Mac needs Apple silicon and macOS 27. `uv` comes with the
+app, and nothing else has to be installed.
+
+The app is signed for development and not notarized, so macOS stops it the first time if it arrived by AirDrop or a download.
+Open it once, then allow it in System Settings, Privacy & Security, Open Anyway. Copied over file sharing or from a disk, it
+usually just opens.
+
 ## How it works
 
 - **First start.** A welcome screen downloads the engine and the models you pick, with a progress bar for each. File,
@@ -53,8 +60,17 @@ slows by about a quarter once it is warm.
 - **Mixing.** A finished split opens as tracks: a waveform per stem with mute, solo and a fader, all live during playback.
   Click or drag on the tracks to move the playhead. The mix is saved in `project.json` as it changes and comes back
   when the project is reopened.
+- **How it was made.** Each project notes its model and overlap, as in "DeFormer-M, 50% overlap": in the sidebar, under the
+  song's name, and as `made` in `project.json`.
+- **Loop.** Drag along the strip above the times to set one. Drag its ends or its middle to change it, and click it to turn it
+  on or off, or press C. Playback starts from the loop, goes round without a gap, and Return goes back to its start. The loop
+  is saved with the project. An end dragged near the playhead snaps to it.
+- **Zoom and scroll.** Pinch to zoom around the pointer and swipe sideways to scroll. With a mouse, hold Option and scroll to
+  zoom, or Shift to go sideways. ⌘→ and ⌘← zoom, and Z goes between the loop and the whole song. The view follows the playhead
+  until you scroll away from it.
 - **Menus.** Everything on screen is also in the File, Split and Mix menus.
-- **Keys.** Space plays and pauses, Return goes back to the beginning, as in Logic.
+- **Keys.** As in Logic: Space plays and pauses, Return goes back to the beginning, C is the loop, comma and period go back and
+  forward 10 seconds, Z and ⌘→ ⌘← zoom.
 - **Bounce (⌘B).** Mixes the selected tracks at their fader levels into one 24-bit WAV or 320 kbps MP3. Click a track's
   name to select it, with ⌘ or ⇧ for more. Selected tracks are bounced even when muted; with none selected, the bounce is
   what you hear. A mix that would clip is turned down.
