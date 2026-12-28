@@ -8,5 +8,5 @@ It should look like an app Apple ships with macOS 27. Notes is the reference for
 - **What can be heard is in color, what can't is gray**, name and waveform alike. Mute on is solid blue with a white M, solo on is solid yellow with a black S, in front or not (`TrackSwitch`).
 - **Selected tracks** have the accent color at 22% behind their name and controls.
 - **Waveforms:** rounded bars, 2 pt wide and 1 pt apart (`Bars`), for tracks and for recording.
-- **Icon:** the first four tracks of the mixer in their colors, with its playhead. If the track colors change, change the icon.
+- **Icon:** a source file with three stems sliding out from behind it, each reaching further than the one in front (chosen by the user, 2026-12-28: few stems, depth, overlap). Solid colors, the first three track colors; see-through stems turned muddy where they overlap.
 - **Menus:** everything on screen is also in the menu bar.

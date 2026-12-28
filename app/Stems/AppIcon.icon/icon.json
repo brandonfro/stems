@@ -2,23 +2,23 @@
   "fill-specializations": [
     {
       "value": {
-        "automatic-gradient": "srgb:1.00000,1.00000,1.00000,1.00000"
+        "automatic-gradient": "srgb:0.93,0.94,0.96,1.0"
       }
     },
     {
       "appearance": "dark",
       "value": {
-        "automatic-gradient": "srgb:0.13000,0.13000,0.14000,1.00000"
+        "automatic-gradient": "srgb:0.13,0.13,0.14,1.0"
       }
     }
   ],
   "groups": [
     {
-      "name": "Playhead",
+      "name": "Source",
       "layers": [
         {
-          "name": "playhead",
-          "image-name": "playhead.svg",
+          "name": "source-wave",
+          "image-name": "source-wave.svg",
           "glass": true,
           "fill-specializations": [
             {
@@ -27,50 +27,50 @@
             {
               "appearance": "dark",
               "value": {
-                "solid": "srgb:1.00000,1.00000,1.00000,1.00000"
+                "solid": "srgb:0.95,0.95,0.97,1.0"
               }
+            }
+          ]
+        },
+        {
+          "name": "source",
+          "image-name": "source.svg",
+          "glass": true,
+          "fill-specializations": [
+            {
+              "value": "none"
             },
             {
-              "appearance": "tinted",
+              "appearance": "dark",
               "value": {
-                "solid": "extended-gray:1.00000,1.00000"
+                "solid": "srgb:0.28,0.28,0.30,1.0"
               }
             }
           ]
         }
       ],
       "lighting": "individual",
-      "specular": false,
+      "specular": true,
       "shadow": {
         "kind": "neutral",
-        "opacity": 0.3
+        "opacity": 0.6
       },
       "translucency": {
         "enabled": false,
-        "value": 0
+        "value": 0.45
       }
     },
     {
-      "name": "Waveforms",
+      "name": "Drums",
       "layers": [
+        {
+          "name": "drums-wave",
+          "image-name": "drums-wave.svg",
+          "glass": true
+        },
         {
           "name": "drums",
           "image-name": "drums.svg",
-          "glass": true
-        },
-        {
-          "name": "bass",
-          "image-name": "bass.svg",
-          "glass": true
-        },
-        {
-          "name": "vocals",
-          "image-name": "vocals.svg",
-          "glass": true
-        },
-        {
-          "name": "piano",
-          "image-name": "piano.svg",
           "glass": true
         }
       ],
@@ -78,46 +78,61 @@
       "specular": true,
       "shadow": {
         "kind": "neutral",
-        "opacity": 0.25
+        "opacity": 0.8
       },
       "translucency": {
         "enabled": false,
-        "value": 0
+        "value": 0.45
       }
     },
     {
-      "name": "Lanes",
+      "name": "Bass",
       "layers": [
         {
-          "name": "drums-lane",
-          "image-name": "drums-lane.svg",
-          "glass": false
+          "name": "bass-wave",
+          "image-name": "bass-wave.svg",
+          "glass": true
         },
         {
-          "name": "bass-lane",
-          "image-name": "bass-lane.svg",
-          "glass": false
-        },
-        {
-          "name": "vocals-lane",
-          "image-name": "vocals-lane.svg",
-          "glass": false
-        },
-        {
-          "name": "piano-lane",
-          "image-name": "piano-lane.svg",
-          "glass": false
+          "name": "bass",
+          "image-name": "bass.svg",
+          "glass": true
         }
       ],
       "lighting": "individual",
-      "specular": false,
+      "specular": true,
       "shadow": {
         "kind": "neutral",
-        "opacity": 0
+        "opacity": 0.8
       },
       "translucency": {
         "enabled": false,
-        "value": 0
+        "value": 0.45
+      }
+    },
+    {
+      "name": "Vocals",
+      "layers": [
+        {
+          "name": "vocals-wave",
+          "image-name": "vocals-wave.svg",
+          "glass": true
+        },
+        {
+          "name": "vocals",
+          "image-name": "vocals.svg",
+          "glass": true
+        }
+      ],
+      "lighting": "individual",
+      "specular": true,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.8
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.45
       }
     }
   ],
