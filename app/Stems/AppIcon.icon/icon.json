@@ -53,36 +53,11 @@
       "specular": true,
       "shadow": {
         "kind": "neutral",
-        "opacity": 0.6
-      },
-      "translucency": {
-        "enabled": false,
-        "value": 0.45
-      }
-    },
-    {
-      "name": "Drums",
-      "layers": [
-        {
-          "name": "drums-wave",
-          "image-name": "drums-wave.svg",
-          "glass": true
-        },
-        {
-          "name": "drums",
-          "image-name": "drums.svg",
-          "glass": true
-        }
-      ],
-      "lighting": "individual",
-      "specular": true,
-      "shadow": {
-        "kind": "neutral",
         "opacity": 0.8
       },
       "translucency": {
         "enabled": false,
-        "value": 0.45
+        "value": 0
       }
     },
     {
@@ -107,7 +82,32 @@
       },
       "translucency": {
         "enabled": false,
-        "value": 0.45
+        "value": 0
+      }
+    },
+    {
+      "name": "Drums",
+      "layers": [
+        {
+          "name": "drums-wave",
+          "image-name": "drums-wave.svg",
+          "glass": true
+        },
+        {
+          "name": "drums",
+          "image-name": "drums.svg",
+          "glass": true
+        }
+      ],
+      "lighting": "individual",
+      "specular": true,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.8
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
       }
     },
     {
@@ -132,7 +132,7 @@
       },
       "translucency": {
         "enabled": false,
-        "value": 0.45
+        "value": 0
       }
     }
   ],
