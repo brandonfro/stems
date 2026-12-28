@@ -14,53 +14,6 @@
   ],
   "groups": [
     {
-      "name": "Source",
-      "layers": [
-        {
-          "name": "source-wave",
-          "image-name": "source-wave.svg",
-          "glass": false,
-          "fill-specializations": [
-            {
-              "value": "none"
-            },
-            {
-              "appearance": "dark",
-              "value": {
-                "solid": "srgb:0.94902,0.94902,0.96863,1.00000"
-              }
-            }
-          ]
-        },
-        {
-          "name": "source",
-          "image-name": "source.svg",
-          "glass": true,
-          "fill-specializations": [
-            {
-              "value": "none"
-            },
-            {
-              "appearance": "dark",
-              "value": {
-                "solid": "srgb:0.28235,0.28235,0.29020,1.00000"
-              }
-            }
-          ]
-        }
-      ],
-      "lighting": "individual",
-      "specular": true,
-      "shadow": {
-        "kind": "neutral",
-        "opacity": 0.5
-      },
-      "translucency": {
-        "enabled": false,
-        "value": 0
-      }
-    },
-    {
       "name": "Drums",
       "layers": [
         {
@@ -97,42 +50,6 @@
       }
     },
     {
-      "name": "Vocals",
-      "layers": [
-        {
-          "name": "vocals-wave",
-          "image-name": "vocals-wave.svg",
-          "glass": false
-        },
-        {
-          "name": "vocals",
-          "image-name": "vocals.svg",
-          "glass": true,
-          "fill-specializations": [
-            {
-              "value": "none"
-            },
-            {
-              "appearance": "dark",
-              "value": {
-                "solid": "srgb:0.43137,0.27843,0.14902,1.00000"
-              }
-            }
-          ]
-        }
-      ],
-      "lighting": "individual",
-      "specular": true,
-      "shadow": {
-        "kind": "neutral",
-        "opacity": 0.45
-      },
-      "translucency": {
-        "enabled": false,
-        "value": 0
-      }
-    },
-    {
       "name": "Bass",
       "layers": [
         {
@@ -152,6 +69,42 @@
               "appearance": "dark",
               "value": {
                 "solid": "srgb:0.16078,0.35686,0.21569,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "lighting": "individual",
+      "specular": true,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.45
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    },
+    {
+      "name": "Vocals",
+      "layers": [
+        {
+          "name": "vocals-wave",
+          "image-name": "vocals-wave.svg",
+          "glass": false
+        },
+        {
+          "name": "vocals",
+          "image-name": "vocals.svg",
+          "glass": true,
+          "fill-specializations": [
+            {
+              "value": "none"
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.43137,0.27843,0.14902,1.00000"
               }
             }
           ]
