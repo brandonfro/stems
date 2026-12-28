@@ -1,4 +1,5 @@
-spike/
+spike/*
+!spike/*.py
 app/build/
 app/Stems.xcodeproj/
 app/Stems/Info.plist
