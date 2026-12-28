@@ -1,0 +1,42 @@
+# Generate the Xcode project with `xcodegen generate`, then open Stems.xcodeproj.
+name: Stems
+options:
+  bundleIdPrefix: org.froeh
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: KJQR5GY4G2
+    CODE_SIGN_STYLE: Automatic
+targets:
+  Stems:
+    type: application
+    platform: macOS
+    sources:
+      - Stems
+      - path: ../engine/stems_engine.py
+        buildPhase: resources
+    info:
+      path: Stems/Info.plist
+      properties:
+        CFBundleDisplayName: Stems
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.music
+        NSAudioCaptureUsageDescription: Stems records the sound your Mac is playing so it can split it into stems.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Audio
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.audio]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.froeh.stems
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_HARDENED_RUNTIME: NO
+        ENABLE_APP_SANDBOX: NO

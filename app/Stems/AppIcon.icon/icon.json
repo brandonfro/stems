@@ -1,0 +1,62 @@
+{
+  "fill": {
+    "automatic-gradient": "display-p3:0.10,0.09,0.16,1.00000"
+  },
+  "groups": [
+    {
+      "name": "Front",
+      "layers": [
+        {
+          "name": "vocals",
+          "image-name": "vocals.svg",
+          "glass": true
+        },
+        {
+          "name": "other",
+          "image-name": "other.svg",
+          "glass": true
+        }
+      ],
+      "lighting": "individual",
+      "specular": true,
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.6
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.35
+      }
+    },
+    {
+      "name": "Back",
+      "layers": [
+        {
+          "name": "drums",
+          "image-name": "drums.svg",
+          "glass": true
+        },
+        {
+          "name": "bass",
+          "image-name": "bass.svg",
+          "glass": true
+        }
+      ],
+      "lighting": "individual",
+      "specular": true,
+      "shadow": {
+        "kind": "layer-color",
+        "opacity": 0.6
+      },
+      "translucency": {
+        "enabled": true,
+        "value": 0.35
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}
