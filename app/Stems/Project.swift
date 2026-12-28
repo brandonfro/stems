@@ -17,7 +17,8 @@ nonisolated struct Project: Sendable, Identifiable, Hashable {
     var mix = Mix()
     var saved: Date = .distantPast
 
-    var id: URL { folder }
+    /// The path, since the same folder's URL can come with or without a trailing slash.
+    var id: String { folder.path }
     var song: String { folder.deletingLastPathComponent().lastPathComponent }
     var option: String { folder.lastPathComponent }
 

@@ -3,7 +3,7 @@ name: Stems
 options:
   bundleIdPrefix: org.froeh
   deploymentTarget:
-    macOS: "15.0"
+    macOS: "27.0"
   createIntermediateGroups: true
 settings:
   base:

@@ -35,7 +35,8 @@ import Observation
 
     // While recording.
     private(set) var recordedSeconds: Double = 0
-    private(set) var level: Float = 0
+    /// The loudness of the last few seconds, oldest first, ten a second.
+    private(set) var levels: [Float] = []
 
     let player = StemPlayer()
     @ObservationIgnored private let recorder = SystemAudioRecorder()
@@ -176,12 +177,12 @@ import Observation
         }
         problem = nil; notice = nil
         recordingURL = url
-        recordedSeconds = 0
+        recordedSeconds = 0; levels = []
         phase = .recording
         meter = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.level = max(self.recorder.takeLevel(), self.level * 0.8)
+                self.levels = self.levels.suffix(199) + [min(1, self.recorder.takeLevel())]
                 self.recordedSeconds = self.recorder.seconds
             }
         }

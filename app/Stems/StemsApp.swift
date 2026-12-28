@@ -6,12 +6,14 @@ import SwiftUI
     var body: some Scene {
         Window("Stems", id: "main") {
             ContentView(model: model)
-                .frame(minWidth: 620, idealWidth: 900, minHeight: 520, idealHeight: 620)
+                .frame(minWidth: 760, idealWidth: 1080, minHeight: 520, idealHeight: 760)
                 .onOpenURL { model.open($0) }
                 #if DEBUG
-                // For checking the app from a script: -open <file> [-option <id>] [-split], -record <seconds>, or -project <song>
+                // For checking the app from a script: -open <file> [-option <id>] [-split], -record <seconds>, or -project <song> [-play].
+                // Add -dark to see it in the dark.
                 .task {
                     let defaults = UserDefaults.standard
+                    if CommandLine.arguments.contains("-dark") { NSApp.appearance = NSAppearance(named: .darkAqua) }
                     if let seconds = Double(defaults.string(forKey: "record") ?? "") {     // -record <seconds>
                         model.record()
                         try? await Task.sleep(for: .seconds(seconds))
@@ -35,6 +37,7 @@ import SwiftUI
                     }
                     if let song = defaults.string(forKey: "project") {                    // -project <song>
                         if let project = model.projects.first(where: { $0.song == song }) { model.open(project) }
+                        if CommandLine.arguments.contains("-play") { model.player.play() }
                         return
                     }
                     guard let path = defaults.string(forKey: "open") else { return }
@@ -47,6 +50,7 @@ import SwiftUI
         }
         .windowResizability(.contentMinSize)
         .commands {
+            SidebarCommands()
             CommandGroup(replacing: .newItem) { FileCommands(model: model) }
             CommandMenu("Split") { SplitCommands(model: model) }
             CommandMenu("Mix") { MixCommands(model: model) }

@@ -27,7 +27,7 @@ import Observation
             guard let file = try? AVAudioFile(forReading: stem.url) else { return nil }
             let node = AVAudioPlayerNode()
             engine.attach(node)
-            engine.connect(node, to: engine.mainMixerNode, format: file.processingFormat)
+            guard (try? engine.connectNode(node, to: engine.mainMixerNode, format: file.processingFormat)) != nil else { engine.detach(node); return nil }
             return (stem.name, node, file)
         }
         duration = tracks.map { Double($0.file.length) / $0.file.processingFormat.sampleRate }.max() ?? 0
@@ -58,7 +58,7 @@ import Observation
             guard frame < track.file.length else { continue }
             track.node.stop()
             track.node.scheduleSegment(track.file, startingFrame: frame, frameCount: AVAudioFrameCount(track.file.length - frame), at: nil)
-            track.node.play(at: begin)
+            try? track.node.playAudio(at: begin)
         }
         startedAt = position
         isPlaying = true

@@ -1,6 +1,6 @@
 # Stems
 
-A Mac app that splits a song into stems. Open an audio file or record what the Mac is playing, pick how many stems,
+A Mac app (macOS 27) that splits a song into stems. Open an audio file or record what the Mac is playing, pick how many stems,
 and play, solo or drag out the results.
 
 | Path | What |
@@ -30,10 +30,10 @@ Mac the last time that option ran (the table's figure before then).
 - **DeFormer on a Mac.** The released forward pass holds all 12 stems in memory at once and was built for 80 GB
   GPUs. The engine runs the same weights one stem and a few frequency rows at a time, in half precision, in about
   9 GB.
-- **Recording.** A Core Audio process tap (macOS 14.2 and later) records the system mix to a 24-bit WAV in
+- **Recording.** A Core Audio process tap records the system mix to a 24-bit WAV in
   `~/Music/Stems/Recordings`. No driver is installed; macOS asks once for permission.
 - **Output.** 24-bit WAVs in `~/Music/Stems/<song>/<option>/`. Stems that came out silent are left out.
-- **Projects.** Each split is saved as it finishes: a `project.json` sits beside the stems, and the start screen lists
+- **Projects.** Each split is saved as it finishes: a `project.json` sits beside the stems, and the sidebar lists
   every split in `~/Music/Stems`. Click one to open it again without splitting.
 - **Mixing.** A finished split opens as tracks: a waveform per stem with mute, solo and a fader, all live during playback.
   Click or drag on the tracks to move the playhead. The mix is saved in `project.json` as it changes and comes back

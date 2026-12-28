@@ -8,6 +8,7 @@ struct FileCommands: View {
 
     var body: some View {
         let busy = model.phase == .recording || model.phase == .splitting
+        Button("New Split") { model.close() }.keyboardShortcut("n").disabled(model.phase != .ready && model.phase != .done)
         Button("Open…") { model.chooseFile() }.keyboardShortcut("o").disabled(busy || !model.engineReady)
         Menu("Open Project") {
             ForEach(model.projects) { project in
@@ -20,9 +21,6 @@ struct FileCommands: View {
         } else {
             Button("Record System Audio") { model.record() }.keyboardShortcut("r").disabled(model.phase != .empty || !model.engineReady)
         }
-        Divider()
-        Button("Close Song") { model.close() }.keyboardShortcut("w", modifiers: [.command, .shift])
-            .disabled(model.phase != .ready && model.phase != .done)
         Divider()
         Button("Show in Finder") { model.showInFinder() }.keyboardShortcut("r", modifiers: [.command, .shift]).disabled(model.phase != .done)
         Button("Export to Logic") { model.exportToLogic() }.keyboardShortcut("e").disabled(model.phase != .done)

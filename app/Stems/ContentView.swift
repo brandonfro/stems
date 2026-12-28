@@ -1,33 +1,21 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Every split in the sidebar, the open song beside it.
 struct ContentView: View {
     @Bindable var model: AppModel
     @State private var dropping = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            if !model.engineReady {
-                SetupView(model: model)
-            } else {
-                switch model.phase {
-                case .empty: start
-                case .recording: recording
-                case .ready: ready
-                case .splitting: splitting
-                case .done: MixerView(model: model)
-                }
-            }
-            if let notice = model.notice {
-                Text(notice).foregroundStyle(.secondary).font(.callout).textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding([.horizontal, .bottom], 20)
-            }
-            if let problem = model.problem {
-                Text(problem).foregroundStyle(.red).font(.callout).textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding([.horizontal, .bottom], 20)
-            }
+        NavigationSplitView {
+            Library(model: model).navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 320)
+        } detail: {
+            detail
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .safeAreaInset(edge: .top, spacing: 0) { messages }
+                .navigationTitle(title)
+                .navigationSubtitle(subtitle)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in
             _ = providers.first?.loadObject(ofClass: URL.self) { url, _ in
                 if let url { Task { @MainActor in model.open(url) } }
@@ -36,149 +24,176 @@ struct ContentView: View {
         }
     }
 
-    // MARK: nothing open
-
-    private var start: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: 16) {
-                Image(systemName: "waveform").font(.system(size: 44)).foregroundStyle(dropping ? .primary : .secondary)
-                Text("Drop an audio file").font(.title2)
-                HStack(spacing: 10) {
-                    Button("Choose File…") { model.chooseFile() }.buttonStyle(.borderedProminent)
-                    Button("Record System Audio") { model.record() }
-                }
-                .controlSize(.large)
-            }
-            .padding(.horizontal, 20).padding(.vertical, 36)
-            .frame(maxHeight: model.projects.isEmpty ? .infinity : nil)
-            if !model.projects.isEmpty {
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(model.projects) { project in ProjectRow(model: model, project: project) }
-                    }
-                    .padding(.horizontal, 10).padding(.bottom, 10)
-                }
+    @ViewBuilder private var detail: some View {
+        if !model.engineReady {
+            SetupView(model: model)
+        } else {
+            switch model.phase {
+            case .empty: start
+            case .recording: recording
+            case .ready: ready
+            case .splitting: splitting
+            case .done: MixerView(model: model)
             }
         }
     }
 
-    private var recording: some View {
-        VStack(spacing: 16) {
-            Spacer()
-            Text(AppModel.clock(model.recordedSeconds)).font(.system(size: 52, weight: .light)).monospacedDigit()
-            LevelBar(level: model.level).frame(width: 220, height: 6)
-            Button("Stop") { model.stopRecording() }.buttonStyle(.borderedProminent).controlSize(.large)
-                .keyboardShortcut(.defaultAction)
-            Spacer()
+    private var title: String {
+        switch model.phase {
+        case .empty: "Stems"
+        case .recording: "Recording"
+        default: model.title
         }
-        .padding(20)
+    }
+
+    private var subtitle: String {
+        switch model.phase {
+        case .empty, .recording: ""
+        case .done: "\(model.stems.count) stems, \(AppModel.clock(model.duration))"
+        default: AppModel.clock(model.duration)
+        }
+    }
+
+    @ViewBuilder private var messages: some View {
+        if model.problem != nil || model.notice != nil {
+            VStack(alignment: .leading, spacing: 6) {
+                if let problem = model.problem { Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red) }
+                if let notice = model.notice { Label(notice, systemImage: "info.circle").foregroundStyle(.secondary) }
+            }
+            .font(.callout).textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.vertical, 8)
+        }
+    }
+
+    // MARK: nothing open
+
+    private var start: some View {
+        ContentUnavailableView {
+            Label("Drop an Audio File", systemImage: "waveform")
+        } description: {
+            Text("Or record what your Mac is playing.")
+        } actions: {
+            HStack(spacing: 10) {
+                Button("Choose File…") { model.chooseFile() }.buttonStyle(.glassProminent)
+                Button("Record System Audio") { model.record() }.buttonStyle(.glass)
+            }
+            .controlSize(.large)
+        }
+        .background(dropping ? AnyShapeStyle(.tint.opacity(0.12)) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 16))
+        .padding(12)
+    }
+
+    private var recording: some View {
+        VStack(spacing: 28) {
+            LiveWaveform(levels: model.levels).frame(maxWidth: 520).frame(height: 120)
+            Text(AppModel.clock(model.recordedSeconds)).font(.system(size: 48, weight: .light)).monospacedDigit()
+            Button("Stop", systemImage: "stop.fill") { model.stopRecording() }
+                .buttonStyle(.glassProminent).tint(.red).controlSize(.extraLarge)
+                .keyboardShortcut(.defaultAction)
+        }
+        .padding(40)
     }
 
     // MARK: a song is open
 
     private var ready: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SongHeader(model: model, closable: true)
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(model.options) { option in
-                        Button { model.choice = option.id } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: model.choice == option.id ? "largecircle.fill.circle" : "circle")
-                                    .foregroundStyle(model.choice == option.id ? Color.accentColor : .secondary)
-                                Text(option.name)
-                                Spacer()
-                                Text(AppModel.about(model.estimate(option))).foregroundStyle(.secondary).monospacedDigit()
-                            }
-                            .padding(.vertical, 10).padding(.horizontal, 20)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help(option.detail + " " + option.stems.map { Stem(name: $0, url: URL(filePath: "/")).title }.joined(separator: ", ") + ".")
-                    }
-                }
+        Form {
+            Section {
+                ForEach(model.options) { option in OptionRow(model: model, option: option) }
             }
-            HStack {
-                Spacer()
-                Button("Split") { Task { await model.split() } }.buttonStyle(.borderedProminent).controlSize(.large)
-                    .keyboardShortcut(.defaultAction)
-            }
-            .padding(20)
+        }
+        .formStyle(.grouped)
+        .safeAreaInset(edge: .bottom) {
+            Button { Task { await model.split() } } label: { Text("Split").frame(minWidth: 90) }
+                .buttonStyle(.glassProminent).controlSize(.extraLarge)
+                .keyboardShortcut(.defaultAction)
+                .disabled(model.options.isEmpty)
+                .padding(.bottom, 20)
         }
     }
 
     private var splitting: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SongHeader(model: model, closable: false)
-            Spacer()
-            VStack(alignment: .leading, spacing: 10) {
-                ProgressView(value: model.progress)
-                HStack {
-                    Text(model.status)
-                    Spacer()
-                    if let left = model.secondsLeft { Text(AppModel.about(left) + " left").foregroundStyle(.secondary).monospacedDigit() }
+        VStack(spacing: 14) {
+            Text(model.status).font(.headline)
+            ProgressView(value: model.progress)
+            Text(model.secondsLeft.map { AppModel.about($0) + " left" } ?? " ").foregroundStyle(.secondary).monospacedDigit()
+            Button("Cancel") { model.cancel() }.buttonStyle(.glass).controlSize(.large).padding(.top, 10)
+        }
+        .frame(maxWidth: 340).padding(40)
+    }
+}
+
+/// The sidebar: every split made so far.
+struct Library: View {
+    let model: AppModel
+
+    var body: some View {
+        // Nothing is selected while the ways to split are on screen, so a click goes back to the mix.
+        List(selection: Binding(get: { model.phase == .done ? model.current?.id : nil }, set: { id in
+            if let project = model.projects.first(where: { $0.id == id }) { model.open(project) }
+        })) {
+            ForEach(model.projects) { project in
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(project.song).fontWeight(.medium).lineLimit(1)
+                    Text(project.option).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .padding(.vertical, 4)
+                .help(project.song)
+                .contextMenu {
+                    Button("Show in Finder") { model.showInFinder(project) }
+                    Button("Move to Trash") { model.trash(project) }
                 }
             }
-            .padding(.horizontal, 20)
-            Spacer()
-            HStack { Spacer(); Button("Cancel") { model.cancel() }.controlSize(.large) }.padding(20)
+        }
+        .overlay { if model.projects.isEmpty { Text("No Splits").foregroundStyle(.secondary) } }
+        .disabled(!model.engineReady || model.phase == .recording || model.phase == .splitting)
+        .toolbar {
+            Button("New Split", systemImage: "plus") { model.close() }
+                .help("New Split").disabled(model.phase != .ready && model.phase != .done)
         }
     }
 }
 
-/// The open song's name and length.
-struct SongHeader: View {
+/// One way to split, with how long it takes for the open song.
+struct OptionRow: View {
     let model: AppModel
-    let closable: Bool
+    let option: SplitOption
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(model.title).font(.title3).lineLimit(1).truncationMode(.middle)
-            Text(AppModel.clock(model.duration)).foregroundStyle(.secondary).monospacedDigit()
-            Spacer()
-            if closable {
-                Button { model.close() } label: { Image(systemName: "xmark") }.buttonStyle(.borderless).help("Close this song")
-            }
-        }
-        .padding(20)
-    }
-}
-
-/// A split made earlier. Click to open it.
-struct ProjectRow: View {
-    let model: AppModel
-    let project: Project
-    @State private var hovering = false
-
-    var body: some View {
-        Button { model.open(project) } label: {
+        let chosen = model.choice == option.id
+        Button { model.choice = option.id } label: {
             HStack(spacing: 10) {
-                Text(project.song).lineLimit(1).truncationMode(.middle)
+                Image(systemName: chosen ? "checkmark.circle.fill" : "circle").font(.title3)
+                    .foregroundStyle(chosen ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(option.name)
+                    Text(option.stems.map { Stem(name: $0, url: URL(filePath: "/")).title }.joined(separator: ", "))
+                        .font(.callout).foregroundStyle(.secondary)
+                }
                 Spacer()
-                Text(project.option).foregroundStyle(.secondary)
+                Text(AppModel.about(model.estimate(option))).foregroundStyle(.secondary).monospacedDigit()
             }
-            .padding(.vertical, 8).padding(.horizontal, 10)
-            .background(hovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 6))
-            .contentShape(Rectangle())
+            .padding(.vertical, 4)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .contextMenu {
-            Button("Show in Finder") { model.showInFinder(project) }
-            Button("Move to Trash") { model.trash(project) }
-        }
+        .help(option.detail)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
 
-struct LevelBar: View {
-    let level: Float
+/// What is being recorded, newest at the right.
+struct LiveWaveform: View {
+    let levels: [Float]
 
     var body: some View {
-        GeometryReader { box in
-            ZStack(alignment: .leading) {
-                Capsule().fill(.quaternary)
-                Capsule().fill(.primary).frame(width: box.size.width * CGFloat(min(1, max(0, level))))
-            }
+        Canvas { context, size in
+            let columns = Bars.count(in: size.width)
+            let shown = levels.suffix(columns)
+            context.fill(Bars.path(columns, in: size) { column in
+                let index = column - (columns - shown.count)
+                return index < 0 ? 0 : shown[shown.startIndex + index]
+            }, with: .color(.red))
         }
         .accessibilityLabel("Level")
     }
@@ -189,22 +204,23 @@ struct SetupView: View {
     let model: AppModel
 
     var body: some View {
-        VStack(spacing: 16) {
-            Spacer()
-            Image(systemName: "waveform").font(.system(size: 44)).foregroundStyle(.secondary)
+        ContentUnavailableView {
+            Label("Set Up Stems", systemImage: "waveform")
+        } description: {
             if let step = model.setupStep {
-                ProgressView().controlSize(.small)
                 Text(step)
             } else if model.needsUV {
                 Text("Stems builds its engine with uv. Install it in Terminal, then open Stems again.")
-                    .multilineTextAlignment(.center)
                 Text("brew install uv").font(.body.monospaced()).textSelection(.enabled)
             } else {
-                Text("Stems downloads its separation engine once, about 1 GB.").multilineTextAlignment(.center)
-                Button("Download") { Task { await model.setUpEngine() } }.buttonStyle(.borderedProminent).controlSize(.large)
+                Text("Stems downloads its separation engine once, about 1 GB.")
             }
-            Spacer()
+        } actions: {
+            if model.setupStep != nil {
+                ProgressView().controlSize(.small)
+            } else if !model.needsUV {
+                Button("Download") { Task { await model.setUpEngine() } }.buttonStyle(.glassProminent).controlSize(.large)
+            }
         }
-        .padding(40)
     }
 }

@@ -1,35 +1,57 @@
 {
-  "fill": {
-    "automatic-gradient": "display-p3:0.10,0.09,0.16,1.00000"
-  },
-  "groups": [
+  "fill-specializations": [
     {
-      "name": "Front",
-      "layers": [
-        {
-          "name": "vocals",
-          "image-name": "vocals.svg",
-          "glass": true
-        },
-        {
-          "name": "other",
-          "image-name": "other.svg",
-          "glass": true
-        }
-      ],
-      "lighting": "individual",
-      "specular": true,
-      "shadow": {
-        "kind": "layer-color",
-        "opacity": 0.6
-      },
-      "translucency": {
-        "enabled": true,
-        "value": 0.35
+      "value": {
+        "automatic-gradient": "srgb:1.00000,1.00000,1.00000,1.00000"
       }
     },
     {
-      "name": "Back",
+      "appearance": "dark",
+      "value": {
+        "automatic-gradient": "srgb:0.13000,0.13000,0.14000,1.00000"
+      }
+    }
+  ],
+  "groups": [
+    {
+      "name": "Playhead",
+      "layers": [
+        {
+          "name": "playhead",
+          "image-name": "playhead.svg",
+          "glass": true,
+          "fill-specializations": [
+            {
+              "value": "none"
+            },
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:1.00000,1.00000,1.00000,1.00000"
+              }
+            },
+            {
+              "appearance": "tinted",
+              "value": {
+                "solid": "extended-gray:1.00000,1.00000"
+              }
+            }
+          ]
+        }
+      ],
+      "lighting": "individual",
+      "specular": false,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.3
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    },
+    {
+      "name": "Waveforms",
       "layers": [
         {
           "name": "drums",
@@ -40,17 +62,62 @@
           "name": "bass",
           "image-name": "bass.svg",
           "glass": true
+        },
+        {
+          "name": "vocals",
+          "image-name": "vocals.svg",
+          "glass": true
+        },
+        {
+          "name": "piano",
+          "image-name": "piano.svg",
+          "glass": true
         }
       ],
       "lighting": "individual",
       "specular": true,
       "shadow": {
-        "kind": "layer-color",
-        "opacity": 0.6
+        "kind": "neutral",
+        "opacity": 0.25
       },
       "translucency": {
-        "enabled": true,
-        "value": 0.35
+        "enabled": false,
+        "value": 0
+      }
+    },
+    {
+      "name": "Lanes",
+      "layers": [
+        {
+          "name": "drums-lane",
+          "image-name": "drums-lane.svg",
+          "glass": false
+        },
+        {
+          "name": "bass-lane",
+          "image-name": "bass-lane.svg",
+          "glass": false
+        },
+        {
+          "name": "vocals-lane",
+          "image-name": "vocals-lane.svg",
+          "glass": false
+        },
+        {
+          "name": "piano-lane",
+          "image-name": "piano-lane.svg",
+          "glass": false
+        }
+      ],
+      "lighting": "individual",
+      "specular": false,
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0
       }
     }
   ],
