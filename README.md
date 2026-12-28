@@ -57,6 +57,11 @@ usually just opens.
 - **Output.** 24-bit WAVs in `~/Music/Stems/<song>/<option>/`. Stems that came out silent are left out.
 - **Projects.** Each split is saved as it finishes: a `project.json` sits beside the stems, and the sidebar lists
   every split in `~/Music/Stems`. Click one to open it again without splitting.
+- **Saving (⌘S).** Puts the project in a `.stem` file where you choose: the stems, the mix, the loop and how it was made. From
+  then on you are working in that file, and changes are kept as you make them. ⇧⌘S saves another copy. Double-click a `.stem`
+  to open it, on any Mac with Stems 0.9 or later. The split in `~/Music/Stems` stays as it was, and the sidebar lists both.
+  A `.stem` is a folder that Finder shows as one file, as Logic's projects are, so zip it before sending it anywhere that
+  doesn't take folders. The original song isn't inside, only its stems.
 - **Mixing.** A finished split opens as tracks: a waveform per stem with mute, solo and a fader, all live during playback.
   Click or drag on the tracks to move the playhead. The mix is saved in `project.json` as it changes and comes back
   when the project is reopened.

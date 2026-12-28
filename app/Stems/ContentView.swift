@@ -135,29 +135,37 @@ struct Library: View {
         List(selection: Binding(get: { model.phase == .done ? model.current?.id : nil }, set: { id in
             if let project = model.projects.first(where: { $0.id == id }) { model.open(project) }
         })) {
-            ForEach(model.projects) { project in
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(project.song).fontWeight(.medium).lineLimit(1)
-                    Text(project.option).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                    if let made = project.made { Text(made.summary).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
-                }
-                .padding(.vertical, 4)
-                .help(project.song + (project.made.map { "\nMade with " + $0.summary } ?? ""))
-                .contextMenu {
-                    Button("Show in Finder") { model.showInFinder(project) }
-                    Button("Move to Trash") { model.trash(project) }
-                }
+            if model.files.isEmpty {
+                ForEach(model.splits) { row($0) }
+            } else {
+                Section("Saved") { ForEach(model.files) { row($0) } }
+                Section("Splits") { ForEach(model.splits) { row($0) } }
             }
         }
         .overlay { if model.projects.isEmpty { Text("No Splits").foregroundStyle(.secondary) } }
         .disabled(!model.engineReady || model.phase == .recording || model.phase == .splitting)
         .toolbar {
             Menu("New Split", systemImage: "plus") {
-                Button("Open Audio File…") { model.chooseFile() }
+                Button("Open…") { model.chooseFile() }
                 Button("Record System Audio") { model.record() }
             }
             .menuIndicator(.hidden).help("New Split")
             .disabled(!model.engineReady || model.phase == .recording || model.phase == .splitting)
+        }
+    }
+
+    private func row(_ project: Project) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(project.song).fontWeight(.medium).lineLimit(1)
+            Text(project.option).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+            if let made = project.made { Text(made.summary).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+        }
+        .padding(.vertical, 4)
+        .help(project.song + (project.made.map { "\nMade with " + $0.summary } ?? ""))
+        .contextMenu {
+            Button("Show in Finder") { model.showInFinder(project) }
+            if project.isFile { Button("Remove from Sidebar") { model.forget(project) } }
+            Button("Move to Trash") { model.trash(project) }
         }
     }
 }

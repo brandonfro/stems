@@ -22,6 +22,9 @@ struct FileCommands: View {
             Button("Record System Audio") { model.record() }.keyboardShortcut("r").disabled(busy || !model.engineReady)
         }
         Divider()
+        Button(model.current?.isFile == true ? "Save" : "Save…") { model.save() }.keyboardShortcut("s").disabled(model.phase != .done || model.isSaving)
+        Button("Save As…") { model.saveAs() }.keyboardShortcut("s", modifiers: [.command, .shift]).disabled(model.phase != .done || model.isSaving)
+        Divider()
         Button("Show in Finder") { model.showInFinder() }.keyboardShortcut("r", modifiers: [.command, .shift]).disabled(model.phase != .done)
         Button(model.selected.isEmpty ? "Bounce…" : "Bounce Selected Tracks…") { model.bounce() }.keyboardShortcut("b").disabled(model.phase != .done || model.isBouncing)
         Button(model.selected.isEmpty ? "Export Stems…" : "Export Selected Stems…") { model.exportStems() }.keyboardShortcut("e", modifiers: [.command, .shift]).disabled(model.phase != .done)

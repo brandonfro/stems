@@ -1,4 +1,9 @@
 import Foundation
+import UniformTypeIdentifiers
+
+extension UTType {
+    nonisolated static let stemsProject = UTType(exportedAs: "org.froeh.stems.project")
+}
 
 /// How the stems are set against each other: fader positions (0 to 1, for those moved off full), mutes and solos.
 nonisolated struct Mix: Sendable, Hashable, Codable {
@@ -25,9 +30,9 @@ nonisolated struct Recipe: Sendable, Hashable, Codable {
 }
 
 /// A finished split. Its stems stay in `~/Music/Stems/<song>/<option>`, with a small `project.json` beside them, so
-/// it can be opened again without splitting.
+/// it can be opened again without splitting. A .stem file holds the same things, in a folder that Finder shows as one file.
 nonisolated struct Project: Sendable, Identifiable, Hashable {
-    let folder: URL
+    var folder: URL
     /// The audio it was split from, when that is known.
     var source: URL?
     var stems: [Stem]
@@ -35,35 +40,41 @@ nonisolated struct Project: Sendable, Identifiable, Hashable {
     var loop: Loop?
     var made: Recipe?
     var saved: Date = .distantPast
+    /// The option's name, kept in a .stem file. A split in the library has it as its folder's name.
+    var optionName: String?
 
     /// The path, since the same folder's URL can come with or without a trailing slash.
     var id: String { folder.path }
-    var song: String { folder.deletingLastPathComponent().lastPathComponent }
-    var option: String { folder.lastPathComponent }
+    /// Whether it is a .stem file rather than a split in the library.
+    var isFile: Bool { folder.pathExtension.lowercased() == Self.fileExtension }
+    var song: String { isFile ? folder.deletingPathExtension().lastPathComponent : folder.deletingLastPathComponent().lastPathComponent }
+    var option: String { isFile ? optionName ?? "\(stems.count) stems" : folder.lastPathComponent }
 
-    private struct File: Codable {
+    fileprivate struct File: Codable {
         struct Entry: Codable { var name: String; var peak: Double }
         var source: String?
         var stems: [Entry]
         var mix: Mix?
         var loop: Loop?
         var made: Recipe?
+        var option: String?
     }
 
-    private static let fileName = "project.json"
+    static let fileExtension = "stem"
+    fileprivate static let fileName = "project.json"
 
     /// Writes the project beside its stems. Stems are stored by name, so the folder can be moved or renamed.
-    func write() {
-        let file = File(source: source?.path, stems: stems.map { .init(name: $0.name, peak: $0.peak) }, mix: mix, loop: loop, made: made)
+    func write() throws {
+        let file = File(source: source?.path, stems: stems.map { .init(name: $0.name, peak: $0.peak) }, mix: mix, loop: loop, made: made, option: isFile ? optionName : nil)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try? encoder.encode(file).write(to: folder.appending(path: Self.fileName), options: .atomic)
+        try encoder.encode(file).write(to: folder.appending(path: Self.fileName), options: .atomic)
     }
 
     /// Notes how it was made on a split from before that was kept, without changing its place in the list.
     mutating func note(_ recipe: Recipe) {
         made = recipe
-        write()
+        try? write()
         try? FileManager.default.setAttributes([.modificationDate: saved], ofItemAtPath: folder.appending(path: Self.fileName).path)
     }
 
@@ -94,33 +105,93 @@ nonisolated struct Project: Sendable, Identifiable, Hashable {
 
     /// Every split in the library, newest first. A folder of stems with no `project.json` still counts.
     static func all(in library: URL) -> [Project] {
-        let files = FileManager.default
         func folders(in url: URL) -> [URL] {
-            ((try? files.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey],
-                                             options: .skipsHiddenFiles)) ?? [])
-                .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+            ((try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isDirectoryKey, .contentModificationDateKey],
+                                                           options: .skipsHiddenFiles)) ?? [])
+                .filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true && $0.pathExtension.lowercased() != fileExtension }
         }
-        return folders(in: library).flatMap(folders).compactMap { folder -> Project? in
-            let record = folder.appending(path: fileName)
-            var project = Project(folder: folder, stems: [])
-            if let data = try? Data(contentsOf: record), let file = try? JSONDecoder().decode(File.self, from: data) {
-                project.source = file.source.map { URL(filePath: $0) }
-                project.mix = file.mix ?? Mix()
-                project.loop = file.loop
-                project.made = file.made
-                project.stems = file.stems.map { Stem(name: $0.name, url: folder.appending(path: $0.name + ".wav"), peak: $0.peak) }
-                    .filter { files.fileExists(atPath: $0.url.path) }
-            } else {
-                project.stems = ((try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
-                    .filter { $0.pathExtension.lowercased() == "wav" }
-                    .sorted { $0.lastPathComponent < $1.lastPathComponent }
-                    .map { Stem(name: $0.deletingPathExtension().lastPathComponent, url: $0) }
-            }
-            guard !project.stems.isEmpty else { return nil }
-            let dated = files.fileExists(atPath: record.path) ? record : folder
-            project.saved = (try? dated.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
-            return project
+        return folders(in: library).flatMap(folders).compactMap { Project(at: $0) }.sorted { $0.saved > $1.saved }
+    }
+}
+
+nonisolated extension Project {
+    /// Reads a split's folder or a .stem file. Nil when there are no stems in it.
+    init?(at folder: URL) {
+        let files = FileManager.default
+        let record = folder.appending(path: Self.fileName)
+        self.init(folder: folder, stems: [])
+        if let data = try? Data(contentsOf: record), let file = try? JSONDecoder().decode(File.self, from: data) {
+            source = file.source.map { URL(filePath: $0) }
+            mix = file.mix ?? Mix()
+            loop = file.loop
+            made = file.made
+            optionName = file.option
+            stems = file.stems.map { Stem(name: $0.name, url: folder.appending(path: $0.name + ".wav"), peak: $0.peak) }
+                .filter { files.fileExists(atPath: $0.url.path) }
+        } else {
+            stems = ((try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+                .filter { $0.pathExtension.lowercased() == "wav" }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+                .map { Stem(name: $0.deletingPathExtension().lastPathComponent, url: $0) }
         }
-        .sorted { $0.saved > $1.saved }
+        guard !stems.isEmpty else { return nil }
+        let dated = files.fileExists(atPath: record.path) ? record : folder
+        saved = (try? dated.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+    }
+
+    // MARK: .stem files
+
+    /// Puts a copy of the project in a .stem file, replacing one that is there, and returns that copy. It is put together
+    /// to one side first, so a copy that fails leaves nothing half done. On the same disk the stems take no extra room.
+    func copied(to file: URL) throws -> Project {
+        let files = FileManager.default
+        let aside = try files.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: file, create: true)
+        defer { try? files.removeItem(at: aside) }
+        var copy = self
+        copy.optionName = option
+        copy.folder = aside.appending(path: file.lastPathComponent)
+        try files.createDirectory(at: copy.folder, withIntermediateDirectories: true)
+        for stem in stems { try files.copyItem(at: stem.url, to: copy.folder.appending(path: stem.name + ".wav")) }
+        try copy.write()
+        if files.fileExists(atPath: file.path) { _ = try files.replaceItemAt(file, withItemAt: copy.folder) }
+        else { try files.moveItem(at: copy.folder, to: file) }
+        guard let saved = Project(at: file) else { throw CocoaError(.fileReadCorruptFile) }
+        return saved
+    }
+
+    /// The .stem files saved or opened on this Mac, newest first. They are remembered by bookmark, so one that is moved or
+    /// renamed is still found; one in the Trash, or on a disk that isn't connected, is left out.
+    static func opened(in library: URL) -> [Project] {
+        var seen: Set<String> = []
+        return bookmarks(in: library).compactMap(resolve).filter { seen.insert($0.path).inserted }.compactMap { Project(at: $0) }
+            .sorted { $0.saved > $1.saved }
+    }
+
+    /// Adds a file to that list. Returns where it is, spelled as the list spells it.
+    static func remember(_ file: URL, in library: URL) -> URL {
+        guard let bookmark = try? file.bookmarkData() else { return file }
+        let place = resolve(bookmark) ?? file
+        keep(bookmarks(in: library).filter { resolve($0)?.path != place.path } + [bookmark], in: library)
+        return place
+    }
+
+    static func forget(_ file: URL, in library: URL) {
+        keep(bookmarks(in: library).filter { resolve($0)?.path != file.path }, in: library)
+    }
+
+    private static func bookmarks(in library: URL) -> [Data] {
+        (try? JSONDecoder().decode([Data].self, from: Data(contentsOf: library.appending(path: ".opened")))) ?? []
+    }
+
+    private static func keep(_ bookmarks: [Data], in library: URL) {
+        try? FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(bookmarks).write(to: library.appending(path: ".opened"), options: .atomic)
+    }
+
+    private static func resolve(_ bookmark: Data) -> URL? {
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting], bookmarkDataIsStale: &stale),
+              !url.pathComponents.contains(where: { $0 == ".Trash" || $0 == ".Trashes" }) else { return nil }
+        return url.standardizedFileURL
     }
 }

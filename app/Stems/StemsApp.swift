@@ -47,6 +47,7 @@ import SwiftUI
                         if let loop = pair("loop") { model.player.setLoop(Loop(start: loop[0], end: loop[1])) }
                         if let view = pair("view") { model.timeline.show(view[0], view[1]) }
                         if CommandLine.arguments.contains("-play") { model.player.toggle() }
+                        if let path = defaults.string(forKey: "save") { await model.save(to: URL(filePath: path)) }      // -save <file.stem>
                         return
                     }
                     guard let path = defaults.string(forKey: "open") else { return }

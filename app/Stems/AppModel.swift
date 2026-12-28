@@ -22,8 +22,12 @@ import UniformTypeIdentifiers
     /// The tracks picked in the mixer, by stem name.
     var selected: Set<String> = []
     private(set) var isBouncing = false
+    private(set) var isSaving = false
     /// Finished splits kept in the library, newest first.
-    private(set) var projects: [Project] = []
+    private(set) var splits: [Project] = []
+    /// The .stem files saved or opened on this Mac, newest first.
+    private(set) var files: [Project] = []
+    var projects: [Project] { files + splits }
     private(set) var problem: String?
     /// Something worth saying that isn't a failure.
     private(set) var notice: String?
@@ -57,7 +61,7 @@ import UniformTypeIdentifiers
 
     init() {
         Project.unpack(into: Self.library)
-        projects = Project.all(in: Self.library)
+        refresh()
         player.mixChanged = { [weak self] in self?.saveMix() }
         // Space and Return work as in Logic wherever the focus is; as menu shortcuts alone, a focused list or button takes them.
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -69,6 +73,10 @@ import UniformTypeIdentifiers
                 if let process = self?.process, process.isRunning { process.terminate() }
                 self?.setup.stop()
             }
+        }
+        // Files can be moved, renamed or put in the Trash in Finder meanwhile.
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
         }
         if engineReady { Task { await loadOptions() } }
     }
@@ -114,8 +122,74 @@ import UniformTypeIdentifiers
         guard var project = current else { return }
         project.mix = player.mix; project.loop = player.loop
         current = project
-        project.write()
-        if let index = projects.firstIndex(where: { $0.id == project.id }) { projects[index] = project }
+        do { try project.write() } catch {
+            let name = project.folder.lastPathComponent
+            problem = FileManager.default.fileExists(atPath: project.folder.path) ? "Changes to \(name) can't be saved. \(error.localizedDescription)"
+                : "\(name) was moved, renamed or deleted, so changes aren't being saved. Open it again from where it is now."
+        }
+        replace(project)
+    }
+
+    private func replace(_ project: Project) {
+        if let index = files.firstIndex(where: { $0.id == project.id }) { files[index] = project }
+        if let index = splits.firstIndex(where: { $0.id == project.id }) { splits[index] = project }
+    }
+
+    private func refresh() {
+        splits = Project.all(in: Self.library)
+        files = Project.opened(in: Self.library)
+    }
+
+    // MARK: saving
+
+    /// ⌘S. The first time it asks for a name and place; after that changes are already kept as they are made.
+    func save() {
+        guard phase == .done, !isSaving, let current else { return }
+        guard current.isFile else { saveAs(); return }
+        problem = nil; notice = nil
+        saveMix()
+        if problem == nil { notice = "Saved \(current.folder.lastPathComponent)." }
+    }
+
+    func saveAs() {
+        guard phase == .done, !isSaving, let current else { return }
+        problem = nil; notice = nil
+        let panel = NSSavePanel()
+        panel.title = "Save Project"
+        panel.message = "The project holds the stems, the mix and the loop."
+        panel.allowedContentTypes = [.stemsProject]
+        panel.nameFieldStringValue = current.song
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { await save(to: url) }
+    }
+
+    /// Copies the open project to a .stem file and goes on working in that file.
+    func save(to url: URL) async {
+        guard let original = current, !isSaving else { return }
+        if url.standardizedFileURL.path == original.folder.standardizedFileURL.path { save(); return }
+        isSaving = true; problem = nil; notice = "Saving \(url.lastPathComponent)"
+        let result = await Task.detached { Result { try original.copied(to: url) } }.value
+        isSaving = false; notice = nil
+        switch result {
+        case .success(let copy):
+            let copy = Project(at: Project.remember(copy.folder, in: Self.library)) ?? copy
+            refresh()
+            // The mix can have changed during the copy, or another project been opened.
+            if phase == .done, current?.id == original.id {
+                current = copy; stems = copy.stems; title = copy.song
+                saveMix()
+            }
+            if problem == nil { notice = "Saved \(url.lastPathComponent) in \(url.deletingLastPathComponent().lastPathComponent)." }
+        case .failure(let error):
+            problem = "The project couldn't be saved. \(error.localizedDescription)"
+        }
+    }
+
+    /// Takes a .stem file off the sidebar. The file stays where it is.
+    func forget(_ project: Project) {
+        Project.forget(project.folder, in: Self.library)
+        if current?.id == project.id { close() }
+        refresh()
     }
 
     // MARK: engine
@@ -129,10 +203,11 @@ import UniformTypeIdentifiers
         options = await Engine.options()
         if !options.contains(where: { $0.id == choice }), let first = options.first { choice = first.id }
         // Splits from before 0.8 didn't say how they were made, but their folder has the option's name.
-        for index in projects.indices where projects[index].made == nil {
-            guard let option = options.first(where: { $0.name == projects[index].option }) else { continue }
-            projects[index].note(option.recipe)
-            if current?.id == projects[index].id { current?.made = option.recipe }
+        for var project in projects where project.made == nil {
+            guard let option = options.first(where: { $0.name == project.option }) else { continue }
+            project.note(option.recipe)
+            replace(project)
+            if current?.id == project.id { current?.made = option.recipe }
         }
     }
 
@@ -155,10 +230,23 @@ import UniformTypeIdentifiers
         return total >= 3600 ? String(format: "%d:%02d:%02d", total / 3600, total % 3600 / 60, total % 60) : String(format: "%d:%02d", total / 60, total % 60)
     }
 
-    // MARK: opening audio
+    // MARK: opening audio and projects
 
+    /// Opens a .stem file, or audio to split.
     func open(_ url: URL) {
-        guard phase != .recording, phase != .splitting else { return }
+        guard phase != .recording, phase != .splitting else {
+            notice = "Open \(url.lastPathComponent) once this has finished."
+            return
+        }
+        if url.pathExtension.lowercased() == Project.fileExtension {
+            guard Project(at: url) != nil, let project = Project(at: Project.remember(url, in: Self.library)) else {
+                problem = "\(url.lastPathComponent) has no stems in it."
+                return
+            }
+            refresh()
+            open(project)
+            return
+        }
         guard let file = try? AVAudioFile(forReading: url) else {
             problem = "\(url.lastPathComponent) isn't an audio file Stems can read."
             return
@@ -174,8 +262,8 @@ import UniformTypeIdentifiers
 
     func chooseFile() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.audio]
-        panel.title = "Open Audio File"; panel.message = "Choose a song to split."
+        panel.allowedContentTypes = [.audio, .stemsProject]
+        panel.title = "Open"; panel.message = "Choose a song to split, or a project."
         if panel.runModal() == .OK, let url = panel.url { open(url) }
     }
 
@@ -201,8 +289,9 @@ import UniformTypeIdentifiers
     func trash(_ project: Project) {
         do {
             try FileManager.default.trashItem(at: project.folder, resultingItemURL: nil)
+            if project.isFile { Project.forget(project.folder, in: Self.library) }
             let song = project.folder.deletingLastPathComponent()      // drop the song's folder once it holds nothing
-            if (try? FileManager.default.contentsOfDirectory(at: song, includingPropertiesForKeys: nil, options: .skipsHiddenFiles))?.isEmpty == true {
+            if !project.isFile, (try? FileManager.default.contentsOfDirectory(at: song, includingPropertiesForKeys: nil, options: .skipsHiddenFiles))?.isEmpty == true {
                 try? FileManager.default.trashItem(at: song, resultingItemURL: nil)
             }
         } catch {
@@ -210,7 +299,7 @@ import UniformTypeIdentifiers
             return
         }
         if current?.id == project.id { close() }
-        projects = Project.all(in: Self.library)
+        refresh()
     }
 
     func close() {
@@ -316,10 +405,10 @@ import UniformTypeIdentifiers
         if let finished, !finished.isEmpty {
             stems = finished
             let project = Project(folder: out, source: source, stems: finished, made: option.recipe)
-            project.write()
+            do { try project.write() } catch { problem = "The split couldn't be saved. \(error.localizedDescription)" }
             current = project
             showsQuiet = false; selected = []
-            projects = Project.all(in: Self.library)
+            refresh()
             player.load(finished)
             timeline.reset(duration: player.duration)
             phase = .done
@@ -410,7 +499,7 @@ import UniformTypeIdentifiers
         problem = nil; notice = nil
         let panel = NSSavePanel()
         panel.title = "Export to Logic"; panel.prompt = "Export"
-        panel.message = "The session uses the stems where they are, in Music, Stems."
+        panel.message = "The session uses the stems where they are, in \(current?.isFile == true ? title + ".stem" : "Music, Stems")."
         panel.allowedContentTypes = [UTType(filenameExtension: "fcpxml") ?? .xml]
         panel.nameFieldStringValue = title.replacingOccurrences(of: "/", with: "-") + ".fcpxml"
         guard panel.runModal() == .OK, let file = panel.url else { return }
@@ -430,6 +519,7 @@ import UniformTypeIdentifiers
     }
 
     func showInFinder() {
+        if let current, current.isFile { showInFinder(current); return }
         guard let first = stems.first else { return }
         NSWorkspace.shared.activateFileViewerSelecting([first.url])
     }

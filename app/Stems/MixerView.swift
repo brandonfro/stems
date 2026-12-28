@@ -64,6 +64,9 @@ struct MixerView: View {
                 ToolbarSpacer(.fixed)
             }
             ToolbarItemGroup {
+                if model.current?.isFile != true {
+                    Button("Save", systemImage: "square.and.arrow.down") { model.save() }.help("Save Project").disabled(model.isSaving)
+                }
                 Button("Show in Finder", systemImage: "folder") { model.showInFinder() }.help("Show in Finder")
                 Menu("Export", systemImage: "square.and.arrow.up") {
                     Button("Bounce to WAV or MP3…") { model.bounce() }.disabled(model.isBouncing)
