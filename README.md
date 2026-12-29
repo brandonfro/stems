@@ -31,6 +31,9 @@ as none, 80% five times, 90% ten times. The gain from each extra pass gets small
 arrow back to the option's own (25% for Demucs, and as in the table for DeFormer). Each option remembers its setting. A split
 made at another overlap than the option's own has it in its name, so it doesn't replace the first.
 
+**Normalize** brings the song's loudest moment to -1 dBFS before splitting, so a quiet recording gives louder stems. The stems keep
+their balance: if one would peak above that, all of them are turned down alike. It is off until you check it, and then stays on.
+
 The app shows an estimate for the open song under the slider: the song's length times the speed measured on this
 Mac the last time that option ran (the table's figure before then), adjusted for the overlap.
 

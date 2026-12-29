@@ -51,6 +51,8 @@ struct SplitCommands: View {
             Button("Smoother") { model.overlap = Overlap.step(model.overlap, by: 1) }.disabled(model.overlap >= Overlap.most)
             Toggle("Maximum", isOn: Binding(get: { model.overlap == Overlap.maximum }, set: { _ in model.toggleMaximum() }))
             Button("Reset Overlap") { if let option = model.option { model.overlap = option.overlap } }.disabled(model.overlap == model.option?.overlap)
+            Divider()
+            Toggle("Normalize", isOn: $model.normalizes)
         }
         .disabled(model.phase != .ready)
         Divider()

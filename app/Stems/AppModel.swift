@@ -25,6 +25,10 @@ import UniformTypeIdentifiers
         get { overlaps[choice] ?? option?.overlap ?? 0.25 }
         set { overlaps[choice] = newValue == option?.overlap ? nil : newValue }
     }
+    /// Whether to bring the song's loudest moment to just under full level before splitting.
+    var normalizes = UserDefaults.standard.bool(forKey: "normalize") {
+        didSet { UserDefaults.standard.set(normalizes, forKey: "normalize") }
+    }
     /// The overlap to go back to when Maximum is turned off.
     @ObservationIgnored private var beforeMaximum: [String: Double] = [:]
     private(set) var stems: [Stem] = []
@@ -375,14 +379,14 @@ import UniformTypeIdentifiers
 
     func split() async {
         guard engineReady, let source, let option else { return }
-        let overlap = overlap
+        let overlap = overlap, normalizes = normalizes
         problem = nil; notice = nil
         progress = 0; secondsLeft = estimate(option); status = "Loading the model"
         phase = .splitting
         awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Splitting stems")
         defer { if let awake { ProcessInfo.processInfo.endActivity(awake) }; awake = nil; process = nil }
 
-        let out = Self.library.appending(path: source.deletingPathExtension().lastPathComponent).appending(path: option.title(overlap: overlap))
+        let out = Self.library.appending(path: source.deletingPathExtension().lastPathComponent).appending(path: option.title(overlap: overlap, normalized: normalizes))
         let input = await Self.readable(source)
         let process = Process()
         self.process = process
@@ -391,7 +395,7 @@ import UniformTypeIdentifiers
         let events = AsyncStream<EngineEvent> { stream in
             Task.detached {
                 _ = await Engine.run(Engine.python, [Engine.script.path, "split", "--option", option.id, "--overlap", String(overlap), "--input", input.path,
-                                                     "--out", out.path, "--models", Engine.models.path], process: process) { line in
+                                                     "--out", out.path, "--models", Engine.models.path] + (normalizes ? ["--normalize"] : []), process: process) { line in
                     if let event = Engine.parse(line) { stream.yield(event) }
                 }
                 stream.finish()
@@ -425,7 +429,7 @@ import UniformTypeIdentifiers
         guard phase == .splitting else { return }      // cancelled
         if let finished, !finished.isEmpty {
             stems = finished
-            let project = Project(folder: out, source: source, stems: finished, made: option.recipe(overlap: overlap))
+            let project = Project(folder: out, source: source, stems: finished, made: option.recipe(overlap: overlap, normalized: normalizes))
             do { try project.write() } catch { problem = "The split couldn't be saved. \(error.localizedDescription)" }
             current = project
             showsQuiet = false; selected = []

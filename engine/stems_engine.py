@@ -49,6 +49,7 @@ CHECKPOINTS = {  # model -> address, file under --models, start of its sha256. T
     "deformer_s": (HUGGING_FACE + "deformer_s.pt", "deformer_s.pt", "b29e871046261030f0d8a589d7d5f6db57b5779897cd9c0c4ede0c9f18dd2718"),
     "deformer_m": (HUGGING_FACE + "deformer_m.pt", "deformer_m.pt", "71e7349625f591af13ecfb2a6dee3411f80609be7066bb278826ef0952d6f7ae"),
 }
+NORMAL_DB = -1.0    # where --normalize puts the loudest moment
 SILENT_DB = -60.0   # a stem whose loudest moment is below this holds nothing worth keeping
 
 
@@ -142,7 +143,7 @@ def load(option: dict, models: Path, device: str):
     return separate, int(float(inner.segment) * model.samplerate), model.samplerate, list(model.sources)
 
 
-def split(option: dict, source: Path, out: Path, models: Path, device: str) -> None:
+def split(option: dict, source: Path, out: Path, models: Path, device: str, normalize: bool = False) -> None:
     import numpy as np
     import soundfile as sf
     import torch
@@ -153,6 +154,9 @@ def split(option: dict, source: Path, out: Path, models: Path, device: str) -> N
     wav = torch.from_numpy(np.ascontiguousarray(data.T))            # [channels, samples]
     wav = wav[:2] if wav.shape[0] > 1 else wav.repeat(2, 1)
     samples_in = wav.shape[-1]
+    ceiling = 10 ** (NORMAL_DB / 20)
+    if normalize and (loudest := float(wav.abs().max())) > 1e-6:
+        wav = wav * (ceiling / loudest)
     say("loading", option=option["id"])
     separate, seg, model_rate, names = load(option, models, device)
     if rate != model_rate:
@@ -175,6 +179,8 @@ def split(option: dict, source: Path, out: Path, models: Path, device: str) -> N
         norm[s:s + seg] += weight
         say("window", done=i + 1, of=len(starts), seconds=time.time() - began)
     stems = (acc / norm.clamp_min(1e-8))[..., :n]
+    if normalize:      # a stem can peak above the song it came from; turn all of them down alike rather than clip it
+        stems = stems * min(1.0, ceiling / max(float(stems.abs().max()), 1e-6))
 
     out.mkdir(parents=True, exist_ok=True)
     written = []
@@ -240,6 +246,7 @@ def main() -> None:
     s = sub.add_parser("split")
     s.add_argument("--option", required=True, choices=[o["id"] for o in OPTIONS])
     s.add_argument("--overlap", type=float, help="how much each window overlaps the next, 0 to 0.95")
+    s.add_argument("--normalize", action="store_true", help="bring the song's loudest moment to -1 dBFS first")
     s.add_argument("--input", required=True, type=Path)
     s.add_argument("--out", required=True, type=Path)
     s.add_argument("--models", required=True, type=Path)
@@ -270,7 +277,7 @@ def main() -> None:
             p.error("--overlap must be from 0 to 0.95")
         option["overlap"] = args.overlap
     try:
-        split(option, args.input, args.out, args.models, device)
+        split(option, args.input, args.out, args.models, device, args.normalize)
     except SystemExit:
         raise
     except Exception as e:   # the app shows this line; the traceback goes to stderr for the log

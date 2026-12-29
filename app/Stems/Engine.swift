@@ -12,9 +12,13 @@ nonisolated struct SplitOption: Sendable, Identifiable, Decodable, Hashable {
     let modelName: String
     /// How much each window overlaps the next unless it is changed.
     let overlap: Double
-    func recipe(overlap: Double) -> Recipe { Recipe(option: id, model: modelName, overlap: overlap) }
-    /// What a split is called, and its folder: the overlap is in it when it isn't the usual one, so splits don't replace each other.
-    func title(overlap: Double) -> String { overlap == self.overlap ? name : "\(name), \(Int((overlap * 100).rounded()))% overlap" }
+    func recipe(overlap: Double, normalized: Bool = false) -> Recipe {
+        Recipe(option: id, model: modelName, overlap: overlap, normalized: normalized ? true : nil)
+    }
+    /// What a split is called, and its folder: it says what differs from the usual, so splits don't replace each other.
+    func title(overlap: Double, normalized: Bool) -> String {
+        name + (overlap == self.overlap ? "" : ", \(Int((overlap * 100).rounded()))% overlap") + (normalized ? ", normalized" : "")
+    }
 }
 
 nonisolated struct Stem: Sendable, Identifiable, Hashable {

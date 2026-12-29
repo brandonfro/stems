@@ -115,7 +115,7 @@ struct ContentView: View {
             SplitCard {
                 VStack(spacing: 4) {
                     Text(model.status).font(.title2.weight(.medium)).foregroundStyle(.tint)
-                    if let option = model.option { Text(option.title(overlap: model.overlap)).font(.title3).foregroundStyle(.secondary) }
+                    if let option = model.option { Text(option.title(overlap: model.overlap, normalized: model.normalizes)).font(.title3).foregroundStyle(.secondary) }
                 }
                 ProgressView(value: model.progress)
                 Text(model.secondsLeft.map { AppModel.about($0) + " left" } ?? " ").foregroundStyle(.secondary).monospacedDigit()

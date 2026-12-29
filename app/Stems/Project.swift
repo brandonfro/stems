@@ -26,7 +26,9 @@ nonisolated struct Recipe: Sendable, Hashable, Codable {
     var model: String
     /// How much each window overlaps the next, 0 to 1.
     var overlap: Double
-    var summary: String { "\(model), \(Int((overlap * 100).rounded()))% overlap" }
+    /// Whether the song was brought up to full level first. Nil for no, and in projects from before that was possible.
+    var normalized: Bool?
+    var summary: String { "\(model), \(Int((overlap * 100).rounded()))% overlap" + (normalized == true ? ", normalized" : "") }
 }
 
 /// A finished split. Its stems stay in `~/Music/Stems/<song>/<option>`, with a small `project.json` beside them, so

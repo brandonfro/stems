@@ -51,6 +51,9 @@ struct SplitSettings: View {
                         OverlapSlider(overlap: $model.overlap)
                         MaximumButton(isOn: model.overlap == Overlap.maximum) { model.toggleMaximum() }
                     }
+                    Toggle("Normalize", isOn: $model.normalizes).toggleStyle(.checkbox)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .help("Brings the song's loudest moment to just under full level before splitting, so a quiet song gives louder stems")
                 }
                 VStack(spacing: 6) {
                     Text(AppModel.about(model.estimate(option)).capitalizedFirst).font(.title3).monospacedDigit()
