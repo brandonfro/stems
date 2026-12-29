@@ -2,7 +2,7 @@
 """The Stems engine: separates one audio file into stems and reports progress as JSON lines on stdout.
 
     stems_engine.py options
-    stems_engine.py split --option deformer_s --input song.wav --out stems/ --models ~/Library/.../models
+    stems_engine.py split --option deformer_m --overlap 0.5 --input song.wav --out stems/ --models ~/Library/.../models
     stems_engine.py fetch --model deformer_s --models ~/Library/.../models
     stems_engine.py bounce --track drums.wav 0.8 --track bass.wav 1 --out mix.mp3
 
@@ -24,7 +24,7 @@ import time
 import urllib.request
 from pathlib import Path
 
-# id -> what the app shows and how the engine runs it. `rate` is processing seconds per second of audio, measured
+# id -> what the app shows and how the engine runs it. `overlap` is what it uses unless told otherwise. `rate` is processing seconds per second of audio, measured
 # on an M3 MacBook with 16 GB; the app replaces it with this Mac's own figure after the first run of an option.
 OPTIONS = [
     {"id": "demucs4", "name": "4 stems", "detail": "Drums, bass, vocals and everything else.",
@@ -35,8 +35,6 @@ OPTIONS = [
      "stems": ["drums", "bass", "other", "vocals", "guitar", "piano"]},
     {"id": "deformer_s_quick", "name": "12 stems", "detail": "Twelve instrument families.",
      "family": "deformer", "modelName": "DeFormer-S", "model": "deformer_s", "overlap": 0.1, "rate": 16.0},
-    {"id": "deformer_s", "name": "12 stems, smoother", "detail": "Each moment is separated twice and blended.",
-     "family": "deformer", "modelName": "DeFormer-S", "model": "deformer_s", "overlap": 0.5, "rate": 30.0},
     {"id": "deformer_m", "name": "12 stems, best", "detail": "The larger model.",
      "family": "deformer", "modelName": "DeFormer-M", "model": "deformer_m", "overlap": 0.5, "rate": 56.0},
 ]
@@ -241,6 +239,7 @@ def main() -> None:
     sub.add_parser("options")
     s = sub.add_parser("split")
     s.add_argument("--option", required=True, choices=[o["id"] for o in OPTIONS])
+    s.add_argument("--overlap", type=float, help="how much each window overlaps the next, 0 to 0.95")
     s.add_argument("--input", required=True, type=Path)
     s.add_argument("--out", required=True, type=Path)
     s.add_argument("--models", required=True, type=Path)
@@ -265,7 +264,11 @@ def main() -> None:
         return
     import torch
     device = args.device or ("mps" if torch.backends.mps.is_available() else "cpu")
-    option = next(o for o in OPTIONS if o["id"] == args.option)
+    option = dict(next(o for o in OPTIONS if o["id"] == args.option))
+    if args.overlap is not None:
+        if not 0 <= args.overlap <= 0.95:
+            p.error("--overlap must be from 0 to 0.95")
+        option["overlap"] = args.overlap
     try:
         split(option, args.input, args.out, args.models, device)
     except SystemExit:

@@ -6,12 +6,15 @@ nonisolated struct SplitOption: Sendable, Identifiable, Decodable, Hashable {
     let name: String
     let detail: String
     let family: String
-    /// Processing seconds per second of audio on the Mac the engine was first timed on.
+    /// Processing seconds per second of audio at the overlap below, on the Mac the engine was first timed on.
     let rate: Double
     let stems: [String]
     let modelName: String
+    /// How much each window overlaps the next unless it is changed.
     let overlap: Double
-    var recipe: Recipe { Recipe(option: id, model: modelName, overlap: overlap) }
+    func recipe(overlap: Double) -> Recipe { Recipe(option: id, model: modelName, overlap: overlap) }
+    /// What a split is called, and its folder: the overlap is in it when it isn't the usual one, so splits don't replace each other.
+    func title(overlap: Double) -> String { overlap == self.overlap ? name : "\(name), \(Int((overlap * 100).rounded()))% overlap" }
 }
 
 nonisolated struct Stem: Sendable, Identifiable, Hashable {

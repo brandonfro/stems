@@ -54,6 +54,7 @@ import SwiftUI
                     while model.options.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
                     model.open(URL(filePath: path))
                     if let option = defaults.string(forKey: "option") { model.choice = option }
+                    if let overlap = Double(defaults.string(forKey: "overlap") ?? "") { model.overlap = overlap }
                     if CommandLine.arguments.contains("-split") { await model.split() }
                 }
                 #endif

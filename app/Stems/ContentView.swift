@@ -100,29 +100,29 @@ struct ContentView: View {
     // MARK: a song is open
 
     private var ready: some View {
-        Form {
-            Section {
-                ForEach(model.options) { option in OptionRow(model: model, option: option) }
-            }
-        }
-        .formStyle(.grouped)
-        .safeAreaInset(edge: .bottom) {
+        VStack(spacing: 28) {
+            SplitSettings(model: model)
             Button { Task { await model.split() } } label: { Text("Split").frame(minWidth: 90) }
                 .buttonStyle(.glassProminent).controlSize(.extraLarge)
                 .keyboardShortcut(.defaultAction)
                 .disabled(model.options.isEmpty)
-                .padding(.bottom, 20)
         }
+        .padding(32)
     }
 
     private var splitting: some View {
-        VStack(spacing: 14) {
-            Text(model.status).font(.headline)
-            ProgressView(value: model.progress)
-            Text(model.secondsLeft.map { AppModel.about($0) + " left" } ?? " ").foregroundStyle(.secondary).monospacedDigit()
-            Button("Cancel") { model.cancel() }.buttonStyle(.glass).controlSize(.large).padding(.top, 10)
+        VStack(spacing: 28) {
+            SplitCard {
+                VStack(spacing: 4) {
+                    Text(model.status).font(.title2.weight(.medium)).foregroundStyle(.tint)
+                    if let option = model.option { Text(option.title(overlap: model.overlap)).font(.title3).foregroundStyle(.secondary) }
+                }
+                ProgressView(value: model.progress)
+                Text(model.secondsLeft.map { AppModel.about($0) + " left" } ?? " ").foregroundStyle(.secondary).monospacedDigit()
+            }
+            Button("Cancel") { model.cancel() }.buttonStyle(.glass).controlSize(.extraLarge)
         }
-        .frame(maxWidth: 340).padding(40)
+        .padding(32)
     }
 }
 
@@ -167,34 +167,6 @@ struct Library: View {
             if project.isFile { Button("Remove from Sidebar") { model.forget(project) } }
             Button("Move to Trash") { model.trash(project) }
         }
-    }
-}
-
-/// One way to split, with how long it takes for the open song.
-struct OptionRow: View {
-    let model: AppModel
-    let option: SplitOption
-
-    var body: some View {
-        let chosen = model.choice == option.id
-        Button { model.choice = option.id } label: {
-            HStack(spacing: 10) {
-                Image(systemName: chosen ? "checkmark.circle.fill" : "circle").font(.title3)
-                    .foregroundStyle(chosen ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(option.name)
-                    Text(option.stems.map { Stem(name: $0, url: URL(filePath: "/")).title }.joined(separator: ", "))
-                        .font(.callout).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Text(AppModel.about(model.estimate(option))).foregroundStyle(.secondary).monospacedDigit()
-            }
-            .padding(.vertical, 4)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .help(option.detail)
-        .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
 

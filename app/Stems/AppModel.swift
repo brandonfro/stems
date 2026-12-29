@@ -15,6 +15,18 @@ import UniformTypeIdentifiers
     var choice: String = UserDefaults.standard.string(forKey: "choice") ?? "demucs6" {
         didSet { UserDefaults.standard.set(choice, forKey: "choice") }
     }
+    var option: SplitOption? { options.first { $0.id == choice } }
+    /// The overlap picked for each option, by its id, where it isn't the option's own.
+    private var overlaps = UserDefaults.standard.dictionary(forKey: "overlaps") as? [String: Double] ?? [:] {
+        didSet { UserDefaults.standard.set(overlaps, forKey: "overlaps") }
+    }
+    /// How much each window overlaps the next with the chosen option.
+    var overlap: Double {
+        get { overlaps[choice] ?? option?.overlap ?? 0.25 }
+        set { overlaps[choice] = newValue == option?.overlap ? nil : newValue }
+    }
+    /// The overlap to go back to when Maximum is turned off.
+    @ObservationIgnored private var beforeMaximum: [String: Double] = [:]
     private(set) var stems: [Stem] = []
     /// The saved project on screen, once there is one. Its mix is written back as it changes.
     private(set) var current: Project?
@@ -205,17 +217,25 @@ import UniformTypeIdentifiers
         // Splits from before 0.8 didn't say how they were made, but their folder has the option's name.
         for var project in projects where project.made == nil {
             guard let option = options.first(where: { $0.name == project.option }) else { continue }
-            project.note(option.recipe)
+            project.note(option.recipe(overlap: option.overlap))
             replace(project)
-            if current?.id == project.id { current?.made = option.recipe }
+            if current?.id == project.id { current?.made = project.made }
         }
     }
 
     // MARK: time estimates
 
-    /// How long an option takes for the open song: its length times this Mac's measured speed (the engine's own
-    /// figure until the option has run here once), plus the time to load the model.
-    func estimate(_ option: SplitOption) -> Double { duration * (rates[option.id] ?? option.rate) + 8 }
+    /// How long an option takes for the open song at the chosen overlap: its length times this Mac's measured speed (the
+    /// engine's own figure until the option has run here once), plus the time to load the model. Speeds are kept as at the
+    /// option's own overlap. With half the step between windows there are twice as many of them.
+    func estimate(_ option: SplitOption) -> Double {
+        duration * (rates[option.id] ?? option.rate) * (1 - option.overlap) / (1 - overlap) + 8
+    }
+
+    func toggleMaximum() {
+        if overlap == Overlap.maximum { overlap = beforeMaximum[choice] ?? option?.overlap ?? 0.25 }
+        else { beforeMaximum[choice] = overlap; overlap = Overlap.maximum }
+    }
 
     static func about(_ seconds: Double) -> String {
         if seconds < 50 { return "about \(max(5, Int((seconds / 5).rounded()) * 5)) seconds" }
@@ -354,14 +374,15 @@ import UniformTypeIdentifiers
     // MARK: splitting
 
     func split() async {
-        guard engineReady, let source, let option = options.first(where: { $0.id == choice }) else { return }
+        guard engineReady, let source, let option else { return }
+        let overlap = overlap
         problem = nil; notice = nil
         progress = 0; secondsLeft = estimate(option); status = "Loading the model"
         phase = .splitting
         awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Splitting stems")
         defer { if let awake { ProcessInfo.processInfo.endActivity(awake) }; awake = nil; process = nil }
 
-        let out = Self.library.appending(path: source.deletingPathExtension().lastPathComponent).appending(path: option.name)
+        let out = Self.library.appending(path: source.deletingPathExtension().lastPathComponent).appending(path: option.title(overlap: overlap))
         let input = await Self.readable(source)
         let process = Process()
         self.process = process
@@ -369,7 +390,7 @@ import UniformTypeIdentifiers
         var failure: String?
         let events = AsyncStream<EngineEvent> { stream in
             Task.detached {
-                _ = await Engine.run(Engine.python, [Engine.script.path, "split", "--option", option.id, "--input", input.path,
+                _ = await Engine.run(Engine.python, [Engine.script.path, "split", "--option", option.id, "--overlap", String(overlap), "--input", input.path,
                                                      "--out", out.path, "--models", Engine.models.path], process: process) { line in
                     if let event = Engine.parse(line) { stream.yield(event) }
                 }
@@ -393,7 +414,7 @@ import UniformTypeIdentifiers
             case .done(let stems, let splitSeconds, let audioSeconds):
                 finished = stems
                 if audioSeconds > 20 {     // short clips are mostly start-up time and would skew the figure
-                    rates[option.id] = splitSeconds / audioSeconds
+                    rates[option.id] = splitSeconds / audioSeconds * (1 - overlap) / (1 - option.overlap)
                     UserDefaults.standard.set(rates, forKey: "rates")
                 }
             case .error(let message):
@@ -404,7 +425,7 @@ import UniformTypeIdentifiers
         guard phase == .splitting else { return }      // cancelled
         if let finished, !finished.isEmpty {
             stems = finished
-            let project = Project(folder: out, source: source, stems: finished, made: option.recipe)
+            let project = Project(folder: out, source: source, stems: finished, made: option.recipe(overlap: overlap))
             do { try project.write() } catch { problem = "The split couldn't be saved. \(error.localizedDescription)" }
             current = project
             showsQuiet = false; selected = []

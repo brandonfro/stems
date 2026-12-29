@@ -7,9 +7,9 @@ and play, solo or drag out the results.
 
 ![A song split into 12 stems, each on its own track with mute, solo and a fader, with a loop set above them](docs/mixer.png)
 
-| Choosing how many stems | First start |
+| Choosing the stems and the smoothness | First start |
 |---|---|
-| ![The options, each with the time it will take](docs/options.png) | ![The welcome screen downloading the engine](docs/setup.png) |
+| ![A slider from quick to smooth, with the model above it and the time it will take below](docs/options.png) | ![The welcome screen downloading the engine](docs/setup.png) |
 
 | Path | What |
 |---|---|
@@ -23,11 +23,16 @@ and play, solo or drag out the results.
 | 4 stems | Demucs `htdemucs` | about 6 seconds |
 | 6 stems | Demucs `htdemucs_6s` | about 6 seconds |
 | 12 stems | DeFormer-S, windows overlap 10% | about 16 minutes |
-| 12 stems, smoother | DeFormer-S, windows overlap 50% | about 30 minutes (not run; twice the windows) |
 | 12 stems, best | DeFormer-M, windows overlap 50% | about 55 minutes (from one window) |
 
-The app shows an estimate for the open song beside each option: the song's length times the speed measured on this
-Mac the last time that option ran (the table's figure before then).
+Before a split, a slider sets how much the windows overlap, from 10% to 80%, and the ∞ button goes to 90%. More overlap means
+each moment is split more times and the results blended, so joins are smoother. The time goes with it: 50% takes twice as long
+as none, 80% five times, 90% ten times. The gain from each extra pass gets smaller. The bolt goes to the quickest setting, the
+arrow back to the option's own (25% for Demucs, and as in the table for DeFormer). Each option remembers its setting. A split
+made at another overlap than the option's own has it in its name, so it doesn't replace the first.
+
+The app shows an estimate for the open song under the slider: the song's length times the speed measured on this
+Mac the last time that option ran (the table's figure before then), adjusted for the overlap.
 
 "12 stems, best" is slow because of arithmetic, not memory: each 4-second window takes about 170 trillion operations,
 an M3 manages 2 to 3 trillion a second at best, and the 50% overlap does every second of the song twice. A fanless Mac also
