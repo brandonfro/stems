@@ -10,6 +10,10 @@ nonisolated struct Mix: Sendable, Hashable, Codable {
     var volumes: [String: Float] = [:]
     var muted: Set<String> = []
     var soloed: Set<String> = []
+
+    /// Mute and solo work as they do in Logic: any soloed stem silences the rest, and a muted stem stays silent.
+    func isAudible(_ name: String) -> Bool { !muted.contains(name) && (soloed.isEmpty || soloed.contains(name)) }
+    func volume(_ name: String) -> Float { volumes[name] ?? 1 }
 }
 
 /// The stretch of the song that repeats, in seconds.

@@ -41,6 +41,32 @@ Mac the last time that option ran (the table's figure before then), adjusted for
 an M3 manages 2 to 3 trillion a second at best, and the 50% overlap does every second of the song twice. A fanless Mac also
 slows by about a quarter once it is warm.
 
+## The `stems` command
+
+Everything the window does, from Terminal or a script. It is the app's own program started without a window
+(`app/Stems/CLI.swift`), so it has the same projects, engine and models. Put it on your path once:
+
+```
+/Applications/Stems.app/Contents/Resources/stems install
+```
+
+```
+stems split song.wav --stems 12 --overlap 50 --normalize
+stems record --seconds 60 --split
+stems mix "my song" --mute bass --volume drums=80 --loop 0:08-0:14
+stems play "my song"
+stems bounce "my song" mix.mp3 --stems drums,bass
+stems save "my song" ~/Desktop/song.stem
+```
+
+`stems help` lists the rest. A split is 6 stems at the option's own overlap unless told otherwise, whatever the app was last set
+to. Results go to standard output and progress to standard error, `--json` gives JSON, and nothing is replaced without
+`--force`. If the app has the project open, it shows the change at once.
+
+It isn't written in Rust because that wouldn't make it faster. Splitting a 3:21 song into 6 stems took 17.0 seconds on an M3, and
+15.6 of those were the model at work, which would be the same work from any language. With 12 stems it is hours of model and the
+same second or so of the rest.
+
 ## Putting it on another Mac
 
 `./package.sh "Bobbi Humphrey - My Little Girl"` builds `dist/Stems <version>.zip`, with the projects you name inside: they

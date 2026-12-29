@@ -1,6 +1,11 @@
 import SwiftUI
 
-@main struct StemsApp: App {
+/// The one program is both the app and the `stems` command, which the script in Resources starts with --cli.
+@main enum Main {
+    static func main() { if CLI.isRunning { CLI.start() } else { StemsApp.main() } }
+}
+
+struct StemsApp: App {
     @State private var model = AppModel()
 
     var body: some Scene {

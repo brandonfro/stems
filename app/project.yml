@@ -9,8 +9,8 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
-    MARKETING_VERSION: "0.11"
-    CURRENT_PROJECT_VERSION: "11"  # raise it with each install
+    MARKETING_VERSION: "0.12"
+    CURRENT_PROJECT_VERSION: "12"  # raise it with each install
     DEVELOPMENT_TEAM: KJQR5GY4G2
     CODE_SIGN_STYLE: Automatic
 targets:
@@ -27,6 +27,7 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           app="$TARGET_BUILD_DIR/$WRAPPER_NAME/Contents"
+          install -m 755 "$SRCROOT/stems.sh" "$app/Resources/stems"
           rm -rf "$app/Resources/Baked" "$app/MacOS/uv"
           if [ -d "$SRCROOT/Extras/Baked" ]; then ditto "$SRCROOT/Extras/Baked" "$app/Resources/Baked"; fi
           if [ -f "$SRCROOT/Extras/uv" ]; then

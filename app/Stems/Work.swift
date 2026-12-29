@@ -1,0 +1,130 @@
+import AVFoundation
+
+/// What Stems does to files, with no window needed. The app and the `stems` command both go through here.
+nonisolated enum Work {
+    struct Failure: Error, LocalizedError {
+        let message: String
+        init(_ message: String) { self.message = message }
+        var errorDescription: String? { message }
+    }
+
+    static let library = Engine.debugFolder("library") ?? FileManager.default.urls(for: .musicDirectory, in: .userDomainMask)[0].appending(path: "Stems")
+
+    // MARK: splitting
+
+    /// How long an option takes for a song this long at an overlap: the length times this Mac's measured speed (the engine's own
+    /// figure until the option has run here once), plus the time to load the model. Speeds are kept as at the option's own
+    /// overlap. With half the step between windows there are twice as many of them.
+    static func estimate(_ option: SplitOption, overlap: Double, duration: Double) -> Double {
+        duration * (rates[option.id] ?? option.rate) * (1 - option.overlap) / (1 - overlap) + 8
+    }
+
+    private static var rates: [String: Double] { UserDefaults.standard.dictionary(forKey: "rates") as? [String: Double] ?? [:] }
+
+    /// Splits a song into the library and saves the project. `update` hears how it goes. To stop it, terminate `process`.
+    @MainActor static func split(_ source: URL, option: SplitOption, overlap: Double, normalized: Bool, process: Process,
+                                 update: (EngineEvent) -> Void) async throws -> Project {
+        let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Splitting stems")
+        defer { ProcessInfo.processInfo.endActivity(awake) }
+        let out = library.appending(path: source.deletingPathExtension().lastPathComponent).appending(path: option.title(overlap: overlap, normalized: normalized))
+        let input = await readable(source)
+        defer { if input != source { try? FileManager.default.removeItem(at: input) } }
+        var finished: [Stem] = []
+        var failure: String?
+        let events = AsyncStream<EngineEvent> { stream in
+            Task.detached {
+                _ = await Engine.run(Engine.python, [Engine.script.path, "split", "--option", option.id, "--overlap", String(overlap), "--input", input.path,
+                                                     "--out", out.path, "--models", Engine.models.path] + (normalized ? ["--normalize"] : []), process: process) { line in
+                    if let event = Engine.parse(line) { stream.yield(event) }
+                }
+                stream.finish()
+            }
+        }
+        for await event in events {
+            update(event)
+            if case .error(let message) = event { failure = message }
+            guard case .done(let stems, let splitSeconds, let audioSeconds) = event else { continue }
+            finished = stems
+            if audioSeconds > 20 {     // short clips are mostly start-up time and would skew the figure
+                var known = rates
+                known[option.id] = splitSeconds / audioSeconds * (1 - overlap) / (1 - option.overlap)
+                UserDefaults.standard.set(known, forKey: "rates")
+            }
+        }
+        guard !finished.isEmpty else { throw Failure(failure ?? "Splitting stopped. Details are in \(Engine.log.path).") }
+        let project = Project(folder: out, source: source, stems: finished, made: option.recipe(overlap: overlap, normalized: normalized))
+        try project.write()
+        return project
+    }
+
+    /// The engine reads WAV, AIFF, FLAC and MP3 itself. Anything else macOS can decode is copied to a WAV first.
+    private static func readable(_ url: URL) async -> URL {
+        if ["wav", "aif", "aiff", "flac", "mp3"].contains(url.pathExtension.lowercased()) { return url }
+        let copy = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".wav")
+        guard let input = try? AVAudioFile(forReading: url),
+              let output = try? AVAudioFile(forWriting: copy, settings: [
+                  AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: input.processingFormat.sampleRate,
+                  AVNumberOfChannelsKey: input.processingFormat.channelCount, AVLinearPCMBitDepthKey: 24,
+                  AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false]),
+              let buffer = AVAudioPCMBuffer(pcmFormat: input.processingFormat, frameCapacity: 1 << 16) else { return url }
+        while input.framePosition < input.length {
+            guard (try? input.read(into: buffer)) != nil, buffer.frameLength > 0, (try? output.write(from: buffer)) != nil else { break }
+        }
+        return copy
+    }
+
+    // MARK: recording
+
+    /// A new file for a recording, named after the time.
+    static func newRecording() -> URL {
+        let folder = library.appending(path: "Recordings")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let format = DateFormatter()
+        format.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        return folder.appending(path: "Recording \(format.string(from: .now)).wav")
+    }
+
+    // MARK: getting audio out
+
+    /// Mixes the tracks at their fader levels into one WAV or MP3.
+    static func bounce(_ tracks: [Stem], mix: Mix, to url: URL) async throws {
+        let levels = tracks.flatMap { ["--track", $0.url.path, String(mix.volume($0.name))] }
+        guard await Engine.run(Engine.python, [Engine.script.path, "bounce", "--out", url.path] + levels, line: { _ in }) == 0 else {
+            throw Failure("The bounce didn't finish. Details are in \(Engine.log.path).")
+        }
+    }
+
+    /// Copies the stems' own files into a new folder in `place`, and returns that folder.
+    static func export(_ tracks: [Stem], named title: String, to place: URL) async throws -> URL {
+        let name = title.replacingOccurrences(of: "/", with: "-") + " stems"
+        var folder = place.appending(path: name), number = 2
+        while FileManager.default.fileExists(atPath: folder.path) { folder = place.appending(path: "\(name) \(number)"); number += 1 }
+        let destination = folder
+        try await Task.detached {
+            try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+            for stem in tracks { try FileManager.default.copyItem(at: stem.url, to: destination.appending(path: stem.title + ".wav")) }
+        }.value
+        return destination
+    }
+
+    /// Writes a session for Logic with every stem on its own track, at its fader level.
+    static func logic(_ stems: [Stem], mix: Mix, named title: String, to file: URL) throws {
+        try LogicSession.xml(name: title, tracks: stems.map { ($0.title, $0.url, mix.volume($0.name)) }).write(to: file, atomically: true, encoding: .utf8)
+    }
+
+    // MARK: the library
+
+    /// Puts a project in the Trash, and its song's folder once that holds nothing.
+    static func trash(_ project: Project) throws {
+        let files = FileManager.default
+        try files.trashItem(at: project.folder, resultingItemURL: nil)
+        if project.isFile { Project.forget(project.folder, in: library); return }
+        let song = project.folder.deletingLastPathComponent()
+        if (try? files.contentsOfDirectory(at: song, includingPropertiesForKeys: nil, options: .skipsHiddenFiles))?.isEmpty == true {
+            try? files.trashItem(at: song, resultingItemURL: nil)
+        }
+    }
+
+    /// Sent by the command when it has changed a project, so an open app can show it.
+    static let changed = Notification.Name("org.froeh.stems.changed")
+}

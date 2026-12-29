@@ -24,7 +24,7 @@ import Observation
     @ObservationIgnored var mixChanged: (() -> Void)?
     @ObservationIgnored private var drawing: Task<Void, Never>?
 
-    func load(_ stems: [Stem], mix: Mix = Mix(), loop: Loop? = nil) {
+    func load(_ stems: [Stem], mix: Mix = Mix(), loop: Loop? = nil, draws: Bool = true) {
         stop()
         tracks.forEach { engine.detach($0.node) }
         tracks = stems.compactMap { stem in
@@ -40,6 +40,7 @@ import Observation
         self.loop = loop.flatMap { $0.end <= duration + 0.01 && $0.end - $0.start >= Loop.shortest * 0.9 ? $0 : nil }
         applyVolumes()
         drawing?.cancel()
+        guard draws else { return }
         drawing = Task { [weak self] in
             for stem in stems {
                 let peaks = await Task.detached(priority: .userInitiated) { Waveform(of: stem.url) }.value
@@ -160,8 +161,10 @@ import Observation
         if wasPlaying { play() }
     }
 
-    /// Mute and solo work as they do in Logic: any soloed stem silences the rest, and a muted stem stays silent.
-    func isAudible(_ name: String) -> Bool { !muted.contains(name) && (soloed.isEmpty || soloed.contains(name)) }
+    func isAudible(_ name: String) -> Bool { mix.isAudible(name) }
+
+    /// Takes over a mix changed elsewhere.
+    func setMix(_ new: Mix) { mix = new; applyVolumes() }
 
     func toggleMute(_ name: String) {
         if mix.muted.contains(name) { mix.muted.remove(name) } else { mix.muted.insert(name) }
@@ -173,7 +176,7 @@ import Observation
         applyVolumes(); mixChanged?()
     }
 
-    func volume(_ name: String) -> Float { mix.volumes[name] ?? 1 }
+    func volume(_ name: String) -> Float { mix.volume(name) }
 
     func setVolume(_ volume: Float, for name: String) {
         mix.volumes[name] = min(1, max(0, volume))

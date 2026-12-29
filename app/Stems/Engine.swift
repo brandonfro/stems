@@ -51,12 +51,14 @@ nonisolated enum Engine {
     static let support = debugFolder("support") ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Stems")
     static let python = support.appending(path: "engine/.venv/bin/python")
     static let models = support.appending(path: "models")
-    static let log = support.appending(path: "engine.log")
+    /// The command keeps its own, since the app can be splitting at the same time.
+    static let log = support.appending(path: CLI.isRunning ? "command.log" : "engine.log")
 
-    /// A folder given on the command line, so a debug build can be tried without touching the real one: -support <path>, -library <path>
+    /// A folder given on the command line, so a debug build can be tried without touching the real one: -support <path>, -library <path>.
+    /// The command takes them as STEMS_SUPPORT and STEMS_LIBRARY.
     static func debugFolder(_ name: String) -> URL? {
         #if DEBUG
-        UserDefaults.standard.string(forKey: name).map { URL(filePath: $0) }
+        (UserDefaults.standard.string(forKey: name) ?? ProcessInfo.processInfo.environment["STEMS_" + name.uppercased()]).map { URL(filePath: $0) }
         #else
         nil
         #endif
