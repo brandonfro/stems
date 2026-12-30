@@ -12,6 +12,8 @@ It should look like an app Apple ships with macOS 27. Notes is the reference for
 - **Zoom:** the bars keep their size at any zoom; only the song under them stretches. The scroll bar above the playback capsule is there only while zoomed in.
 - **Icon:** three stems of the same length stacked down the tile with a gap between them, not overlapping (asked for by the user, 2026-12-28). Drawn like the tracks in the app: pale lanes with rounded bars, in the first three track colors. No heavy blocks of color and no source file.
 - **Before a split:** one card with a thick slider, a dot for each stop, and an ∞ button past its end (after a picture from the user, 2026-12-28). The setting's name is in the accent color with the model under it, the quickest setting and reset are in the corners. The time it takes is under the card. While splitting, the same card shows the progress.
-- **Welcome screen:** the icon, one list of downloads, one button. A bar appears only on the row that is downloading, with one bar for everything below. The icon also stands on the empty start screen.
+- **Levels:** decibels to one decimal, small and gray at the end of each fader (asked for by the user, 2026-12-30).
+- **Clean Up:** an inspector on the right, as in Pages. Preset, what to listen to, then EasyAudio's sections, all closed. Sparkles by a track's name mean it was cleaned.
+- **Welcome screen** (only in a build without the engine inside): the icon, one list of downloads, one button. A bar appears only on the row that is downloading, with one bar for everything below. The icon also stands on the empty start screen.
 - **Sidebar:** one plain list until a project is saved, then two headings: Saved for .stem files, Splits for the library.
 - **Menus:** everything on screen is also in the menu bar.

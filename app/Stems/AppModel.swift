@@ -37,6 +37,32 @@ import UniformTypeIdentifiers
     var showsQuiet = false
     /// The tracks picked in the mixer, by stem name.
     var selected: Set<String> = []
+    /// How tall each track is, in points. ⌘↑ and ⌘↓ go through the steps.
+    static let heights: [Double] = [40, 54, 72, 96, 128, 170, 226]
+    private(set) var trackHeight = heights.min { abs($0 - saved) < abs($1 - saved) } ?? 54 {
+        didSet { UserDefaults.standard.set(trackHeight, forKey: "trackHeight") }
+    }
+    private static var saved: Double { UserDefaults.standard.object(forKey: "trackHeight") as? Double ?? 54 }
+
+    // Cleaning up.
+    enum Listening: String, CaseIterable { case cleaned = "Cleaned", original = "Original", removed = "Removed" }
+    /// EasyAudio's presets and controls.
+    private(set) var cleaner: Cleaner.Catalog?
+    var showsCleanup = false
+    /// The settings in the panel.
+    var cleanup = Cleanup.automatic
+    private(set) var listening = Listening.cleaned {
+        didSet { if oldValue == .removed, listening != .removed { try? FileManager.default.removeItem(at: Self.removed) } }
+    }
+    /// Where what cleaning took out is kept while it is listened to.
+    private static let removed = FileManager.default.temporaryDirectory.appending(path: "Stems removed \(ProcessInfo.processInfo.processIdentifier)")
+    private(set) var isCleaning = false
+    private(set) var cleaningProgress: Double = 0
+    @ObservationIgnored private var cleaning: Task<Void, any Error>?
+    /// Whether to clean the stems up as soon as they are split.
+    var cleansUp = UserDefaults.standard.bool(forKey: "cleanUp") {
+        didSet { UserDefaults.standard.set(cleansUp, forKey: "cleanUp") }
+    }
     private(set) var isBouncing = false
     private(set) var isSaving = false
     /// Finished splits kept in the library, newest first.
@@ -86,6 +112,7 @@ import UniformTypeIdentifiers
             MainActor.assumeIsolated {
                 if let process = self?.process, process.isRunning { process.terminate() }
                 self?.setup.stop()
+                self?.cleaning?.cancel()
             }
         }
         // Files can be moved, renamed or put in the Trash in Finder meanwhile.
@@ -101,6 +128,7 @@ import UniformTypeIdentifiers
             }
         }
         if engineReady { Task { await loadOptions() } }
+        Task { cleaner = await Cleaner.catalog() }
     }
 
     private func handles(_ event: NSEvent) -> Bool {
@@ -112,6 +140,8 @@ import UniformTypeIdentifiers
             switch event.keyCode {
             case 123: timeline.zoom(by: 1 / 1.5, playhead: player.position)
             case 124: timeline.zoom(by: 1.5, playhead: player.position)
+            case 125: stepHeight(-1)
+            case 126: stepHeight(1)
             default: return false
             }
             return true
@@ -129,6 +159,13 @@ import UniformTypeIdentifiers
             }
         }
         return true
+    }
+
+    var canGrow: Bool { trackHeight < Self.heights.last! }
+    var canShrink: Bool { trackHeight > Self.heights[0] }
+    func stepHeight(_ steps: Int) {
+        let at = Self.heights.firstIndex(of: trackHeight) ?? 1
+        trackHeight = Self.heights[min(max(at + steps, 0), Self.heights.count - 1)]
     }
 
     func skip(_ seconds: Double) { player.seek(to: player.position + seconds); timeline.reveal(player.position) }
@@ -162,9 +199,13 @@ import UniformTypeIdentifiers
         files = Project.opened(in: Self.library)
     }
 
-    /// Takes over a mix or loop that the `stems` command changed in the open project.
+    /// Takes over a mix, loop or cleanup that the `stems` command changed in the open project.
     private func followDisk() {
-        guard phase == .done, let open = current, let disk = Project(at: open.folder), disk.mix != open.mix || disk.loop != open.loop else { return }
+        guard phase == .done, let open = current, let disk = Project(at: open.folder), disk.mix != open.mix || disk.loop != open.loop || disk.stems != open.stems else { return }
+        if disk.stems != open.stems, !isCleaning {
+            current?.stems = disk.stems; stems = disk.stems
+            playHeard(Set(disk.stems.filter { !open.stems.contains($0) }.map(\.name)))
+        }
         current?.mix = disk.mix; current?.loop = disk.loop
         player.setMix(disk.mix)
         player.setLoop(disk.loop)
@@ -241,6 +282,111 @@ import UniformTypeIdentifiers
         }
     }
 
+    // MARK: cleaning up
+
+    /// The stems the panel works on: the selected ones, or all.
+    var cleanupTargets: [Stem] { selected.isEmpty ? stems : stems.filter { selected.contains($0.name) } }
+
+    /// Shows how the selected stems were cleaned, when they were all cleaned alike.
+    func showCleanupOfSelection() {
+        let used = Set(cleanupTargets.map(\.cleanup))
+        if !selected.isEmpty, used.count == 1, let one = used.first, let one { cleanup = one }
+    }
+
+    func cleanUp() {
+        guard phase == .done, !isCleaning, let project = current else { return }
+        let targets = cleanupTargets, settings = cleanup
+        problem = nil; notice = nil
+        Task {
+            guard await clean(targets, settings) else { return }
+            // Another project can have been opened, or this one saved as a file, meanwhile.
+            if current?.id == project.id { note(settings, on: targets) }
+            else if var project = Project(at: project.folder) {
+                for index in project.stems.indices where targets.contains(where: { $0.name == project.stems[index].name }) { project.stems[index].cleanup = settings }
+                try? project.write()
+                refresh()
+            }
+        }
+    }
+
+    /// Makes the cleaned copies. False when that was cancelled or failed.
+    private func clean(_ targets: [Stem], _ settings: Cleanup) async -> Bool {
+        isCleaning = true; cleaningProgress = 0
+        defer { isCleaning = false; cleaning = nil }
+        let work = Task { try await Work.clean(targets, settings) { done in Task { @MainActor in self.advance(done) } } }
+        cleaning = work
+        do { try await work.value; return true } catch {
+            if !work.isCancelled { problem = error.localizedDescription }
+            return false
+        }
+    }
+
+    private func advance(_ done: Double) {
+        guard isCleaning else { return }
+        cleaningProgress = max(cleaningProgress, done)
+        if phase == .splitting { progress = cleaningProgress }
+    }
+
+    private func note(_ settings: Cleanup, on targets: [Stem]) {
+        let names = Set(targets.map(\.name))
+        for index in stems.indices where names.contains(stems[index].name) { stems[index].cleanup = settings }
+        current?.stems = stems
+        saveMix()
+        playHeard(names)
+    }
+
+    func cancelCleaning() { cleaning?.cancel() }
+
+    func removeCleanup() {
+        guard phase == .done, !isCleaning else { return }
+        let names = Set(cleanupTargets.filter { $0.cleanup != nil }.map(\.name))
+        stems = stems.map { names.contains($0.name) ? Work.original($0) : $0 }
+        current?.stems = stems
+        saveMix()
+        playHeard(names)
+    }
+
+    /// Back to playing the project as it is, with these tracks' files opened again.
+    private func playHeard(_ names: Set<String>) {
+        let changed = listening == .cleaned ? names : Set(stems.map(\.name))
+        listening = .cleaned
+        player.swap(Dictionary(uniqueKeysWithValues: stems.filter { changed.contains($0.name) }.map { ($0.name, $0.heard) }))
+    }
+
+    /// Plays the cleaned stems, their originals, or only what cleaning took out. The project itself doesn't change.
+    func listen(to what: Listening) {
+        guard phase == .done, !isCleaning, what != listening, let project = current else { return }
+        let cleaned = stems.filter { $0.cleanup != nil }
+        guard !cleaned.isEmpty else { return }
+        func play(_ file: (Stem) -> URL, hushing: Set<String> = []) {
+            listening = what
+            player.swap(Dictionary(uniqueKeysWithValues: cleaned.map { ($0.name, file($0)) }), hushing: hushing)
+        }
+        switch what {
+        case .cleaned: play(\.heard)
+        case .original: play(\.url)
+        case .removed:
+            let folder = Self.removed
+            problem = nil
+            isCleaning = true; cleaningProgress = 0
+            let work = Task {
+                try await Cleaner.render(cleaned.map { ($0, $0.cleanup ?? .automatic) }, removed: true, to: { folder.appending(path: $0.name + ".wav") }) { done in
+                    Task { @MainActor in self.advance(done) }
+                }
+            }
+            cleaning = work
+            Task {
+                let result = await work.result
+                isCleaning = false; cleaning = nil
+                guard current?.id == project.id, phase == .done else { return }
+                switch result {
+                case .success: play({ folder.appending(path: $0.name + ".wav") }, hushing: Set(stems.filter { $0.cleanup == nil }.map(\.name)))
+                case .failure(let error): if !work.isCancelled { problem = error.localizedDescription }
+                }
+            }
+        }
+    }
+
     // MARK: time estimates
 
     /// How long an option takes for the open song at the chosen overlap.
@@ -310,7 +456,7 @@ import UniformTypeIdentifiers
         title = project.song
         stems = project.stems
         current = project
-        showsQuiet = false; selected = []
+        showsQuiet = false; selected = []; listening = .cleaned
         player.load(stems, mix: project.mix, loop: project.loop)
         duration = player.duration
         timeline.reset(duration: duration)
@@ -332,6 +478,7 @@ import UniformTypeIdentifiers
 
     func close() {
         player.stop()
+        listening = .cleaned
         source = nil; stems = []; current = nil; selected = []; problem = nil; notice = nil
         phase = .empty
     }
@@ -386,7 +533,7 @@ import UniformTypeIdentifiers
         self.process = process
         defer { self.process = nil }
         do {
-            let project = try await Work.split(source, option: option, overlap: overlap, normalized: normalizes, process: process) { event in
+            var project = try await Work.split(source, option: option, overlap: overlap, normalized: normalizes, process: process) { event in
                 switch event {
                 case .download(let done, let of):
                     status = "Downloading the model"
@@ -404,6 +551,15 @@ import UniformTypeIdentifiers
                 }
             }
             guard phase == .splitting else { return }      // cancelled
+            if cleansUp {
+                status = "Cleaning up"; progress = 0; secondsLeft = nil
+                if await clean(project.stems, .automatic) {
+                    for index in project.stems.indices { project.stems[index].cleanup = .automatic }
+                    try project.write()
+                }
+                guard phase == .splitting else { refresh(); return }     // cancelled, but the split itself is finished and kept
+            }
+            listening = .cleaned
             stems = project.stems
             current = project
             showsQuiet = false; selected = []
@@ -422,6 +578,7 @@ import UniformTypeIdentifiers
     func cancel() {
         phase = .ready
         process?.terminate()
+        cleaning?.cancel()
     }
 
     func again() {
@@ -432,7 +589,7 @@ import UniformTypeIdentifiers
     // MARK: getting audio out
 
     /// What a bounce holds: the selected tracks, or with none selected, everything that can be heard.
-    var bounced: [Stem] { stems.filter { selected.isEmpty ? player.isAudible($0.name) : selected.contains($0.name) } }
+    var bounced: [Stem] { stems.filter { selected.isEmpty ? player.mix.isAudible($0.name) : selected.contains($0.name) } }
 
     /// Asks where to, then mixes the tracks at their fader levels into one WAV or MP3.
     func bounce() {

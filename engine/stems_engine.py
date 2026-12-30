@@ -124,6 +124,7 @@ def neural_layers(model, name: str, models: Path) -> int:
     Each is made into a Core ML model the first time and kept beside the weights. The norm and the sum around it stay on the
     GPU in full precision, so the results are as close to full precision as the GPU's own.
     """
+    import os
     import shutil
     import tempfile
     import threading
@@ -146,7 +147,7 @@ def neural_layers(model, name: str, models: Path) -> int:
 
         return ct.convert(program, convert_to="mlprogram", compute_units=ct.ComputeUnit.CPU_AND_NE, minimum_deployment_target=ct.target.macOS15)
 
-    folder = models / "neural"
+    folder = Path(os.environ.get("STEMS_NEURAL") or models / "neural")     # the app's own models can't be added to
     folder.mkdir(parents=True, exist_ok=True)
     turn = threading.Lock()             # one piece at a time; more only wait inside Core ML
 

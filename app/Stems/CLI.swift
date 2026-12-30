@@ -35,6 +35,7 @@ enum CLI {
           --stems 4|6|12|best        How many stems (6). best is 12 with the larger, slower model.
           --overlap 10-90|quick|max  How much the pieces overlap, in percent. More is smoother and slower.
           --normalize                Bring the song to just under full level first.
+          --clean                    Clean the stems up afterwards.
           --estimate                 Only say how long it would take.
 
     Projects                         PROJECT is a song's name or part of it, song/split, or a .stem file.
@@ -43,9 +44,15 @@ enum CLI {
       stems play PROJECT             Play it. --from TIME starts there, --stems A,B plays only those.
       stems mix PROJECT              Change the mix, which is saved:
           --mute A,B  --unmute A,B  --solo A,B  --unsolo A,B  (or all)
-          --volume A=80,B=50         In percent.
+          --volume A=80,B=-3.5dB     In percent or decibels.
           --loop 0:08-0:14|on|off|none
           --reset                    Everything at full, nothing muted or soloed.
+      stems clean PROJECT            Clean stems up with EasyAudio. The originals are kept.
+          --stems A,B                Only those.
+          --preset NAME              One of its presets, instead of choosing by stem.
+          --set strength=0.5,mix=1   Move its controls off the preset.
+          --off                      Back to the originals.
+      stems cleaners                 The presets and controls.
       stems save PROJECT FILE.stem   Save it as a file.
       stems open PROJECT|FILE        Open it in the app.
       stems reveal PROJECT           Show it in Finder.
@@ -68,7 +75,7 @@ enum CLI {
     private static func run(_ words: [String]) async throws {
         guard let command = words.first, !["help", "--help", "-h"].contains(command), !words.contains("--help") else { print(help); return }
         let rest = Array(words.dropFirst())
-        let splitting: Set = ["stems", "overlap"], splitFlags: Set = ["normalize", "estimate", "json"]
+        let splitting: Set = ["stems", "overlap"], splitFlags: Set = ["normalize", "clean", "estimate", "json"]
         switch command {
         case "version", "--version": print(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
         case "split": try await split(Arguments(rest, values: splitting, flags: splitFlags))
@@ -79,6 +86,8 @@ enum CLI {
             try show(find(words.only("a project")), json: words.has("json"))
         case "play": try await play(Arguments(rest, values: ["from", "stems"]))
         case "mix": try mix(Arguments(rest, values: ["mute", "unmute", "solo", "unsolo", "volume", "loop"], flags: ["reset", "json"]))
+        case "clean": try await clean(Arguments(rest, values: ["stems", "preset", "set"], flags: ["off", "json"]))
+        case "cleaners": try await cleaners(Arguments(rest))
         case "save": try save(Arguments(rest, flags: ["force"]))
         case "open": try await open(Arguments(rest).only("a project or a file"))
         case "reveal": try NSWorkspace.shared.activateFileViewerSelecting([find(Arguments(rest).only("a project")).folder])
@@ -143,7 +152,7 @@ enum CLI {
         complain("\(song.lastPathComponent): \(option.title(overlap: overlap, normalized: normalized)), \(time)")
         let process = Process(), stop = onStop { process.terminate() }
         defer { stop.forEach { $0.cancel() }; clearLine() }
-        let project = try await Work.split(song, option: option, overlap: overlap, normalized: normalized, process: process) { event in
+        var project = try await Work.split(song, option: option, overlap: overlap, normalized: normalized, process: process) { event in
             switch event {
             case .download(let done, let of): bar("Downloading the model", Double(done) / Double(max(of, 1)))
             case .loading: bar("Loading the model", 0)
@@ -152,6 +161,7 @@ enum CLI {
             default: break
             }
         }
+        if words.has("clean") { project = try await clean(project, project.stems, .automatic) }
         clearLine()
         tellApp()
         if !words.has("json") { print(project.folder.path) }
@@ -245,9 +255,9 @@ enum CLI {
         for stem in project.stems {
             let volume = "\(Int((project.mix.volume(stem.name) * 100).rounded()))%"
             let marks = (project.mix.muted.contains(stem.name) ? " muted" : "") + (project.mix.soloed.contains(stem.name) ? " solo" : "")
-                + (project.mix.isAudible(stem.name) ? "" : " (not heard)") + (stem.isQuiet ? " (quiet stem)" : "")
+                + (project.mix.isAudible(stem.name) ? "" : " (not heard)") + (stem.isQuiet ? " (quiet stem)" : "") + (stem.cleanup.map { " (cleaned: \($0.summary))" } ?? "")
             print(stem.title.padding(toLength: 20, withPad: " ", startingAt: 0) + stem.name.padding(toLength: 14, withPad: " ", startingAt: 0)
-                + String(repeating: " ", count: 4 - volume.count) + volume + marks)
+                + String(repeating: " ", count: 4 - volume.count) + volume + Decibels.text(project.mix.volume(stem.name)).leftPadded(to: 10) + marks)
         }
     }
 
@@ -261,10 +271,10 @@ enum CLI {
         project.mix.soloed.subtract(try stems(words["unsolo"], in: project))
         for part in (words["volume"] ?? "").split(separator: ",") {
             let pair = part.split(separator: "=", maxSplits: 1).map(String.init)
-            guard pair.count == 2, let percent = Float(pair[1].replacingOccurrences(of: "%", with: "")), 0...100 ~= percent else {
-                throw Usage(message: "--volume takes a stem and a percentage, as in drums=80, not \(part).")
-            }
-            for stem in try stems(pair[0], in: project) { project.mix.volumes[stem] = percent == 100 ? nil : percent / 100 }
+            let level = pair.count == 2 ? pair[1] : ""
+            let volume = level.lowercased().hasSuffix("db") || level.lowercased() == "-inf" ? Decibels.volume(level) : Float(level.replacingOccurrences(of: "%", with: "")).map { $0 / 100 }
+            guard let volume, 0...1 ~= volume else { throw Usage(message: "--volume takes a stem and a level, as in drums=80 or drums=-3.5dB, not \(part).") }
+            for stem in try stems(pair[0], in: project) { project.mix.volumes[stem] = volume == 1 ? nil : volume }
         }
         switch words["loop"] {
         case nil: break
@@ -284,6 +294,60 @@ enum CLI {
             tellApp()
         }
         try show(project, json: words.has("json"))
+    }
+
+    // MARK: cleaning up
+
+    private static func clean(_ words: Arguments) async throws {
+        var project = try find(words.only("a project"))
+        let names = try stems(words["stems"], in: project), targets = project.stems.filter { names.isEmpty || names.contains($0.name) }
+        if words.has("off") {
+            project.stems = project.stems.map { stem in targets.contains(stem) ? Work.original(stem) : stem }
+            try project.write()
+        } else {
+            guard let catalog = await Cleaner.catalog() else { throw Work.Failure("The cleaner is missing from the app.") }
+            var cleanup = Cleanup.automatic
+            if let wanted = words["preset"], wanted.lowercased() != "automatic" {
+                guard let preset = catalog.presets.first(where: { $0.name.lowercased() == wanted.lowercased() }) else { throw Usage(message: "There is no preset called \(wanted). stems cleaners lists them.") }
+                cleanup = Cleanup(preset: preset.name)
+            }
+            for part in (words["set"] ?? "").split(separator: ",") {
+                let pair = part.split(separator: "=", maxSplits: 1).map(String.init)
+                guard !cleanup.isAutomatic else { throw Usage(message: "--set goes with a --preset.") }
+                guard pair.count == 2, let value = Float(pair[1]), let control = catalog.controls.first(where: { $0.id == pair[0] }), control.least...control.most ~= value else {
+                    throw Usage(message: "--set takes a control and a value in its range, not \(part). stems cleaners lists them.")
+                }
+                cleanup.changes[control.id] = value
+            }
+            project = try await clean(project, targets, cleanup)
+        }
+        tellApp()
+        try show(project, json: words.has("json"))
+    }
+
+    private static func clean(_ project: Project, _ targets: [Stem], _ cleanup: Cleanup) async throws -> Project {
+        let work = Task { try await Work.clean(targets, cleanup) { done in Task { @MainActor in bar("Cleaning up", done) } } }
+        let stop = onStop(exits: false) { work.cancel() }
+        defer { stop.forEach { $0.cancel() }; clearLine() }
+        do { try await work.value } catch is CancellationError { clearLine(); complain("Stopped."); exit(130) }
+        var project = project
+        for index in project.stems.indices where targets.contains(where: { $0.name == project.stems[index].name }) { project.stems[index].cleanup = cleanup }
+        try project.write()
+        return project
+    }
+
+    private static func cleaners(_ words: Arguments) async throws {
+        try words.none()
+        guard let catalog = await Cleaner.catalog() else { throw Work.Failure("The cleaner is missing from the app.") }
+        print("Presets\n  Automatic\n" + catalog.presets.map { "  " + $0.name }.joined(separator: "\n"))
+        for group in catalog.groups {
+            print("\n" + group)
+            for control in catalog.controls where control.group == group {
+                let range = control.isSwitch ? "0 or 1" : control.choices.isEmpty ? "\(control.least.formatted())...\(control.most.formatted())"
+                    : control.choices.enumerated().map { "\($0.offset) \($0.element)" }.joined(separator: ", ")
+                print("  " + control.id.padding(toLength: 18, withPad: " ", startingAt: 0) + control.name + ": " + range)
+            }
+        }
     }
 
     private static func save(_ words: Arguments) throws {
@@ -520,7 +584,7 @@ enum CLI {
 
     /// A project as JSON.
     private struct Record: Encodable {
-        struct Track: Encodable { let name, title, file: String; let peak: Double; let volume: Float; let muted, solo, heard: Bool }
+        struct Track: Encodable { let name, title, file: String; let cleanup: Cleanup?; let peak: Double; let volume: Float; let muted, solo, heard: Bool }
         let song, split, folder: String
         let saved: Bool
         let made: Recipe?
@@ -529,7 +593,7 @@ enum CLI {
 
         init(_ project: Project) {
             song = project.song; split = project.option; folder = project.folder.path; saved = project.isFile; made = project.made; loop = project.loop
-            stems = project.stems.map { Track(name: $0.name, title: $0.title, file: $0.url.path, peak: $0.peak, volume: project.mix.volume($0.name),
+            stems = project.stems.map { Track(name: $0.name, title: $0.title, file: $0.heard.path, cleanup: $0.cleanup, peak: $0.peak, volume: project.mix.volume($0.name),
                                               muted: project.mix.muted.contains($0.name), solo: project.mix.soloed.contains($0.name), heard: project.mix.isAudible($0.name)) }
         }
     }
@@ -566,6 +630,10 @@ enum CLI {
             return source
         }
     }
+}
+
+private extension String {
+    func leftPadded(to width: Int) -> String { String(repeating: " ", count: max(0, width - count)) + self }
 }
 
 /// A command's words, sorted into plain ones, options with a value, and switches.

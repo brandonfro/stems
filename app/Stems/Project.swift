@@ -57,7 +57,7 @@ nonisolated struct Project: Sendable, Identifiable, Hashable {
     var option: String { isFile ? optionName ?? "\(stems.count) stems" : folder.lastPathComponent }
 
     fileprivate struct File: Codable {
-        struct Entry: Codable { var name: String; var peak: Double }
+        struct Entry: Codable { var name: String; var peak: Double; var cleanup: Cleanup? }
         var source: String?
         var stems: [Entry]
         var mix: Mix?
@@ -71,7 +71,7 @@ nonisolated struct Project: Sendable, Identifiable, Hashable {
 
     /// Writes the project beside its stems. Stems are stored by name, so the folder can be moved or renamed.
     func write() throws {
-        let file = File(source: source?.path, stems: stems.map { .init(name: $0.name, peak: $0.peak) }, mix: mix, loop: loop, made: made, option: isFile ? optionName : nil)
+        let file = File(source: source?.path, stems: stems.map { .init(name: $0.name, peak: $0.peak, cleanup: $0.cleanup) }, mix: mix, loop: loop, made: made, option: isFile ? optionName : nil)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(file).write(to: folder.appending(path: Self.fileName), options: .atomic)
@@ -132,8 +132,9 @@ nonisolated extension Project {
             loop = file.loop
             made = file.made
             optionName = file.option
-            stems = file.stems.map { Stem(name: $0.name, url: folder.appending(path: $0.name + ".wav"), peak: $0.peak) }
+            stems = file.stems.map { Stem(name: $0.name, url: folder.appending(path: $0.name + ".wav"), peak: $0.peak, cleanup: $0.cleanup) }
                 .filter { files.fileExists(atPath: $0.url.path) }
+            for index in stems.indices where !files.fileExists(atPath: stems[index].heard.path) { stems[index].cleanup = nil }
         } else {
             stems = ((try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
                 .filter { $0.pathExtension.lowercased() == "wav" }
@@ -158,6 +159,9 @@ nonisolated extension Project {
         copy.folder = aside.appending(path: file.lastPathComponent)
         try files.createDirectory(at: copy.folder, withIntermediateDirectories: true)
         for stem in stems { try files.copyItem(at: stem.url, to: copy.folder.appending(path: stem.name + ".wav")) }
+        let cleaned = stems.filter { $0.cleanup != nil }
+        if !cleaned.isEmpty { try files.createDirectory(at: copy.folder.appending(path: "cleaned"), withIntermediateDirectories: false) }
+        for stem in cleaned { try files.copyItem(at: stem.cleaned, to: copy.folder.appending(path: "cleaned/" + stem.name + ".wav")) }
         try copy.write()
         if files.fileExists(atPath: file.path) { _ = try files.replaceItemAt(file, withItemAt: copy.folder) }
         else { try files.moveItem(at: copy.folder, to: file) }

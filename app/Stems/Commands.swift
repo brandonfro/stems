@@ -31,8 +31,8 @@ struct FileCommands: View {
         Button("Export to Logic…") { model.exportToLogic() }.keyboardShortcut("e").disabled(model.phase != .done)
         Button("Move to Trash") { if let project = model.current { model.trash(project) } }
             .keyboardShortcut(.delete).disabled(model.phase != .done || model.current == nil)
-        Divider()
-        Button("Models…") { model.player.pause(); model.setup.look(); model.setup.isShown = true }.disabled(busy || !model.engineReady)
+        if !Engine.isInside { Divider() }
+        if !Engine.isInside { Button("Models…") { model.player.pause(); model.setup.look(); model.setup.isShown = true }.disabled(busy || !model.engineReady) }
     }
 }
 
@@ -53,6 +53,7 @@ struct SplitCommands: View {
             Button("Reset Overlap") { if let option = model.option { model.overlap = option.overlap } }.disabled(model.overlap == model.option?.overlap)
             Divider()
             Toggle("Normalize", isOn: $model.normalizes)
+            Toggle("Clean Up Afterwards", isOn: $model.cleansUp)
         }
         .disabled(model.phase != .ready)
         Divider()
@@ -84,6 +85,16 @@ struct MixCommands: View {
         Button("Zoom Out") { model.timeline.zoom(by: 1 / 1.5, playhead: player.position) }.keyboardShortcut(.leftArrow).disabled(!open || !model.timeline.isZoomed)
         Button(player.loop?.isOn == true && !model.timeline.isZoomed ? "Zoom to Loop" : "Show Whole Song") { model.zoomToFit() }
             .keyboardShortcut(open ? KeyboardShortcut("z", modifiers: []) : nil).disabled(!open)
+        Button("Taller Tracks") { model.stepHeight(1) }.keyboardShortcut(.upArrow).disabled(!open || !model.canGrow)
+        Button("Shorter Tracks") { model.stepHeight(-1) }.keyboardShortcut(.downArrow).disabled(!open || !model.canShrink)
+        Divider()
+        Toggle("Show Clean Up", isOn: $model.showsCleanup).disabled(!open)
+        Button(model.selected.isEmpty ? "Clean Up All Stems" : "Clean Up Selected Stems") { model.cleanUp() }.disabled(!open || model.isCleaning || model.cleaner == nil)
+        Button("Back to Original") { model.removeCleanup() }.disabled(!open || model.isCleaning || !model.cleanupTargets.contains { $0.cleanup != nil })
+        Picker("Listen to", selection: Binding(get: { model.listening }, set: { model.listen(to: $0) })) {
+            ForEach(AppModel.Listening.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        }
+        .disabled(!open || model.isCleaning || !model.stems.contains { $0.cleanup != nil })
         Divider()
         if open {
             ForEach(model.stems) { stem in

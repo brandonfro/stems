@@ -10,8 +10,7 @@ struct MixerView: View {
     /// The track last clicked, where a Shift-click starts from.
     @State private var anchor: String?
 
-    private static let headerWidth: CGFloat = 220
-    private static let rowHeight: CGFloat = 54
+    private static let headerWidth: CGFloat = 248
     private static let colors: [Color] = [.blue, .green, .orange, .purple, .red, .teal, .yellow, .pink, .indigo, .mint, .cyan, .brown]
 
     var body: some View {
@@ -24,7 +23,7 @@ struct MixerView: View {
                     VStack(spacing: 0) {
                         ForEach(shown) { stem in 
                             TrackHeader(player: player, stem: stem, selected: model.selected.contains(stem.name))
-                                .frame(height: Self.rowHeight)
+                                .frame(height: model.trackHeight)
                                 .onTapGesture { select(stem, in: shown) }
                                 .accessibilityAction(named: "Select") { model.selected.formSymmetricDifference([stem.name]) }
                         }
@@ -33,7 +32,7 @@ struct MixerView: View {
                     VStack(spacing: 0) {
                         ForEach(shown) { stem in
                             WaveformLane(waveform: player.waveforms[stem.name], timeline: timeline, color: color(of: stem), audible: player.isAudible(stem.name))
-                                .frame(height: Self.rowHeight)
+                                .frame(height: model.trackHeight)
                         }
                     }
                     .overlay { Playhead(player: player, timeline: timeline, scrub: $scrub, draft: draft) }
@@ -58,6 +57,9 @@ struct MixerView: View {
                 Transport(model: model, scrub: scrub).padding(.bottom, 16)
             }
         }
+        .inspector(isPresented: $model.showsCleanup) {
+            CleanupPanel(model: model).inspectorColumnWidth(min: 250, ideal: 280, max: 360)
+        }
         .toolbar {
             if model.source != nil {
                 ToolbarItem { Button("Split Again", systemImage: "arrow.trianglehead.2.clockwise") { model.again() }.help("Split Again") }
@@ -75,6 +77,8 @@ struct MixerView: View {
                 }
                 .menuIndicator(.hidden).help("Export")
             }
+            ToolbarSpacer(.fixed)
+            ToolbarItem { Button("Clean Up", systemImage: "wand.and.sparkles") { model.showsCleanup.toggle() }.help(model.showsCleanup ? "Hide Clean Up" : "Clean Up") }
         }
     }
 
@@ -131,14 +135,23 @@ struct TrackHeader: View {
     var body: some View {
         HStack(spacing: 6) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(stem.title).lineLimit(1)
-                    .foregroundStyle(player.isAudible(stem.name) ? .primary : .secondary)
+                HStack(spacing: 4) {
+                    Text(stem.title).lineLimit(1).foregroundStyle(player.isAudible(stem.name) ? .primary : .secondary)
+                    if let cleanup = stem.cleanup {
+                        Image(systemName: "sparkles").font(.caption).foregroundStyle(.secondary)
+                            .help("Cleaned up: \(cleanup.summary)").accessibilityLabel("Cleaned up")
+                    }
+                }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
-                    .onDrag { NSItemProvider(contentsOf: stem.url) ?? NSItemProvider() }
+                    .onDrag { NSItemProvider(contentsOf: stem.heard) ?? NSItemProvider() }
                     .help("Drag to copy \(stem.url.lastPathComponent)")
-                Slider(value: Binding(get: { player.volume(stem.name) }, set: { player.setVolume($0, for: stem.name) }), in: 0...1)
-                    .controlSize(.mini).help("Volume").accessibilityLabel("Volume of \(stem.title)")
+                HStack(spacing: 6) {
+                    Slider(value: Binding(get: { player.volume(stem.name) }, set: { player.setVolume($0, for: stem.name) }), in: 0...1)
+                        .controlSize(.mini).help("Volume").accessibilityLabel("Volume of \(stem.title)")
+                        .accessibilityValue(Decibels.text(player.volume(stem.name)))
+                    LevelField(volume: Binding(get: { player.volume(stem.name) }, set: { player.setVolume($0, for: stem.name) }), title: stem.title)
+                }
             }
             Toggle("M", isOn: Binding(get: { player.muted.contains(stem.name) }, set: { _ in player.toggleMute(stem.name) }))
                 .toggleStyle(TrackSwitch(fill: .blue, letter: .white)).help("Mute").accessibilityLabel("Mute \(stem.title)")
@@ -150,6 +163,37 @@ struct TrackHeader: View {
         .background { if selected { RoundedRectangle(cornerRadius: 8).fill(.tint.opacity(0.22)).padding(.leading, 10).padding(.trailing, 4).padding(.vertical, 2) } }
         .contentShape(.rect)
         .accessibilityElement(children: .contain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// The fader's level in decibels. Double-click it to type one.
+struct LevelField: View {
+    @Binding var volume: Float
+    let title: String
+    @State private var typed: String?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        Group {
+            if typed != nil {
+                TextField("Level", text: Binding(get: { typed ?? "" }, set: { typed = $0 }))
+                    .textFieldStyle(.plain).multilineTextAlignment(.trailing).focused($focused)
+                    .onSubmit { finish() }.onExitCommand { typed = nil }
+                    .onChange(of: focused) { if !focused { finish() } }
+                    .task { try? await Task.sleep(for: .milliseconds(50)); focused = true }      // sooner, it isn't in the window yet
+            } else {
+                Text(Decibels.text(volume)).foregroundStyle(.secondary).lineLimit(1)
+                    .contentShape(.rect)
+                    .highPriorityGesture(TapGesture(count: 2).onEnded { typed = Decibels.text(volume).replacingOccurrences(of: " dB", with: "") })
+                    .help("Double-click to type a level").accessibilityHidden(true)
+            }
+        }
+        .font(.caption).monospacedDigit().frame(width: 50, alignment: .trailing)
+    }
+
+    private func finish() {
+        if let typed, let level = Decibels.volume(typed) { volume = level }
+        typed = nil
     }
 }
 

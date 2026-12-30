@@ -52,6 +52,7 @@ nonisolated enum Work {
             }
         }
         guard !finished.isEmpty else { throw Failure(failure ?? "Splitting stopped. Details are in \(Engine.log.path).") }
+        try? FileManager.default.removeItem(at: out.appending(path: "cleaned"))      // made from the stems just replaced
         let project = Project(folder: out, source: source, stems: finished, made: option.recipe(overlap: overlap, normalized: normalized))
         try project.write()
         return project
@@ -73,6 +74,21 @@ nonisolated enum Work {
         return copy
     }
 
+    // MARK: cleaning up
+
+    /// Makes cleaned copies of some of a project's stems, beside the originals. The caller notes the settings in the project.
+    static func clean(_ stems: [Stem], _ cleanup: Cleanup, update: @escaping @Sendable (Double) -> Void) async throws {
+        try await Cleaner.render(stems.map { ($0, cleanup) }, to: { $0.cleaned }, update: update)
+    }
+
+    /// Forgets the cleaned copy of a stem.
+    static func original(_ stem: Stem) -> Stem {
+        try? FileManager.default.removeItem(at: stem.cleaned)
+        var stem = stem
+        stem.cleanup = nil
+        return stem
+    }
+
     // MARK: recording
 
     /// A new file for a recording, named after the time.
@@ -88,7 +104,7 @@ nonisolated enum Work {
 
     /// Mixes the tracks at their fader levels into one WAV or MP3.
     static func bounce(_ tracks: [Stem], mix: Mix, to url: URL) async throws {
-        let levels = tracks.flatMap { ["--track", $0.url.path, String(mix.volume($0.name))] }
+        let levels = tracks.flatMap { ["--track", $0.heard.path, String(mix.volume($0.name))] }
         guard await Engine.run(Engine.python, [Engine.script.path, "bounce", "--out", url.path] + levels, line: { _ in }) == 0 else {
             throw Failure("The bounce didn't finish. Details are in \(Engine.log.path).")
         }
@@ -102,14 +118,14 @@ nonisolated enum Work {
         let destination = folder
         try await Task.detached {
             try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
-            for stem in tracks { try FileManager.default.copyItem(at: stem.url, to: destination.appending(path: stem.title + ".wav")) }
+            for stem in tracks { try FileManager.default.copyItem(at: stem.heard, to: destination.appending(path: stem.title + ".wav")) }
         }.value
         return destination
     }
 
     /// Writes a session for Logic with every stem on its own track, at its fader level.
     static func logic(_ stems: [Stem], mix: Mix, named title: String, to file: URL) throws {
-        try LogicSession.xml(name: title, tracks: stems.map { ($0.title, $0.url, mix.volume($0.name)) }).write(to: file, atomically: true, encoding: .utf8)
+        try LogicSession.xml(name: title, tracks: stems.map { ($0.title, $0.heard, mix.volume($0.name)) }).write(to: file, atomically: true, encoding: .utf8)
     }
 
     // MARK: the library

@@ -9,8 +9,8 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
-    MARKETING_VERSION: "0.13"
-    CURRENT_PROJECT_VERSION: "13"  # raise it with each install
+    MARKETING_VERSION: "0.14"
+    CURRENT_PROJECT_VERSION: "14"  # raise it with each install
     DEVELOPMENT_TEAM: KJQR5GY4G2
     CODE_SIGN_STYLE: Automatic
 targets:
@@ -21,18 +21,30 @@ targets:
       - Stems
       - path: ../engine/stems_engine.py
         buildPhase: resources
+      - path: ../engine/requirements.txt
+        buildPhase: resources
     postBuildScripts:
-      # What package.sh gathers in Extras, which isn't in git: projects that come with the app, and uv for a Mac without it.
+      # What prepare.sh gathers in Bundled (the cleaner, the engine and the models) and package.sh in Extras (projects that
+      # come with the app). Neither is in git. Copies are clones, which take no room on the same disk.
       - name: Add extras
         basedOnDependencyAnalysis: false
+        outputFiles:        # so Xcode signs the app again when these change
+          - $(TARGET_BUILD_DIR)/$(WRAPPER_NAME)/Contents/Resources/engine/stamp
+          - $(TARGET_BUILD_DIR)/$(WRAPPER_NAME)/Contents/Resources/stems
+          - $(TARGET_BUILD_DIR)/$(WRAPPER_NAME)/Contents/MacOS/easyaudio
         script: |
           app="$TARGET_BUILD_DIR/$WRAPPER_NAME/Contents"
           install -m 755 "$SRCROOT/stems.sh" "$app/Resources/stems"
-          rm -rf "$app/Resources/Baked" "$app/MacOS/uv"
+          rm -rf "$app/Resources/Baked"
           if [ -d "$SRCROOT/Extras/Baked" ]; then ditto "$SRCROOT/Extras/Baked" "$app/Resources/Baked"; fi
-          if [ -f "$SRCROOT/Extras/uv" ]; then
-            install -m 755 "$SRCROOT/Extras/uv" "$app/MacOS/uv"
-            codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --timestamp=none "$app/MacOS/uv"
+          bundled="$SRCROOT/Bundled"
+          [ -f "$bundled/stamp" ] || { echo "error: Run ./prepare.sh first. It gathers what goes inside the app."; exit 1; }
+          install -m 755 "$bundled/easyaudio" "$app/MacOS/easyaudio"
+          codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" --timestamp=none "$app/MacOS/easyaudio"
+          if ! cmp -s "$bundled/stamp" "$app/Resources/engine/stamp"; then
+            rm -rf "$app/Resources/engine"
+            cp -Rcp "$bundled/engine" "$app/Resources/engine"
+            cp "$bundled/stamp" "$app/Resources/engine/stamp"
           fi
     info:
       path: Stems/Info.plist

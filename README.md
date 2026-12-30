@@ -3,18 +3,20 @@
 # Stems
 
 A Mac app (macOS 27) that splits a song into stems. Open an audio file or record what the Mac is playing, pick how many stems,
-and play, solo or drag out the results.
+and play, solo, clean up or drag out the results. Everything it needs is inside the app: it downloads nothing and works offline.
 
 ![A song split into 12 stems, each on its own track with mute, solo and a fader, with a loop set above them](docs/mixer.png)
 
-| Choosing the stems and the smoothness | First start |
+| Choosing the stems and the smoothness | Cleaning up |
 |---|---|
-| ![A slider from quick to smooth, with the model above it and the time it will take below](docs/options.png) | ![The welcome screen downloading the engine](docs/setup.png) |
+| ![A slider from quick to smooth, with the model above it and the time it will take below](docs/options.png) | ![The Clean Up panel beside four cleaned tracks](docs/cleanup.png) |
 
 | Path | What |
 |---|---|
+| `prepare.sh` | Gathers what goes inside the app: the cleaner, the engine and the models (1.8 GB, in `app/Bundled`). Run it once before building. |
 | `app` | The SwiftUI app. `cd app && xcodegen generate`, then open `Stems.xcodeproj`. |
 | `engine/stems_engine.py` | Does the separating. The app runs it as a helper and reads its progress. |
+| `cleaner` | Does the cleaning up: [EasyAudio](https://github.com/lichess12345/EasyAudio) 1.0.4, unchanged, and the small program that runs it on a file. |
 
 ## Options and how long they take
 
@@ -44,6 +46,30 @@ Mac the last time that option ran (the table's figure before then), adjusted for
 an M3 manages 2 to 3 trillion a second at best, and the 50% overlap does every second of the song twice. A fanless Mac also
 slows by about a quarter once it is warm.
 
+## Cleaning up
+
+The wand in the toolbar opens Clean Up, for the selected stems or all of them. **Clean up afterwards**, under Normalize, does it as
+soon as a song is split. The cleaned copies go in a `cleaned` folder beside the originals, which are kept: Back to Original
+undoes it. Playing, bouncing and exporting use the cleaned stems, which have sparkles by their names. Cleaned, Original and
+Removed switch what you hear, and Removed is only what was taken out. If that sounds like music, it is too much.
+
+All ten of EasyAudio's presets are there, and 177 of its controls: cleaning, de-clicking, restoring lows and highs, motion, the
+three-band shaper and compressor, stereo and mid/side EQ. Left out are the ones that only matter live, or in its own window.
+Auto Gain starts off, since it turns quiet leakage back up; it is under Level.
+
+**Automatic** is gentle on every stem and stronger on vocals. It comes from a test on 30 seconds of one song whose true stems were
+known, split into 4 at 10% overlap. The figure is how far a stem's sound is from the true one, in dB (log-spectral distance), so
+lower is better:
+
+| | Drums | Bass | Vocals | Everything else |
+|---|---|---|---|---|
+| As split | 2.21 | 1.81 | 2.65 | 2.38 |
+| Full Mix Gentle | 2.20 | 1.81 | 2.54 | 2.39 |
+| Stem Cleanup | 3.18 | 1.83 | 2.21 | 2.90 |
+| Stem Cleanup, Mix 50% | 2.41 | 1.82 | 2.30 | 2.48 |
+
+So it helps vocals most, and a strong preset on drums does harm. One song is little to go on: trust your ears over the table.
+
 ## The `stems` command
 
 Everything the window does, from Terminal or a script. It is the app's own program started without a window
@@ -57,6 +83,7 @@ Everything the window does, from Terminal or a script. It is the app's own progr
 stems split song.wav --stems 12 --overlap 50 --normalize
 stems record --seconds 60 --split
 stems mix "my song" --mute bass --volume drums=80 --loop 0:08-0:14
+stems clean "my song" --stems vocals --preset "Stem Cleanup" --set mix=0.5
 stems play "my song"
 stems bounce "my song" mix.mp3 --stems drums,bass
 stems save "my song" ~/Desktop/song.stem
@@ -73,8 +100,8 @@ same second or so of the rest.
 ## Putting it on another Mac
 
 `./package.sh "Bobbi Humphrey - My Little Girl"` builds `dist/Stems <version>.zip`, with the projects you name inside: they
-appear in the other Mac's library when Stems first opens there. That Mac needs Apple silicon and macOS 27. `uv` comes with the
-app, and nothing else has to be installed.
+appear in the other Mac's library when Stems first opens there. That Mac needs Apple silicon and macOS 27. Everything is
+inside, so the zip is about 1.1 GB and nothing has to be downloaded or installed.
 
 The app is signed for development and not notarized, so macOS stops it the first time if it arrived by AirDrop or a download.
 Open it once, then allow it in System Settings, Privacy & Security, Open Anyway. Copied over file sharing or from a disk, it
@@ -82,10 +109,9 @@ usually just opens.
 
 ## How it works
 
-- **First start.** A welcome screen downloads the engine and the models you pick, with a progress bar for each. File,
-  Models… brings it back. A model left out is downloaded the first time it is used.
-- **Engine.** A Python 3.12 environment built with `uv` in `~/Library/Application Support/Stems/engine` (PyTorch, Demucs,
-  DeFormer). Models go in `~/Library/Application Support/Stems/models` and are checked against their published SHA-256.
+- **Engine.** A Python 3.12 with PyTorch, Demucs and DeFormer, and the models, all in the app's `Resources/engine`. `prepare.sh`
+  puts them together and checks the models against their published SHA-256. What earlier versions downloaded to
+  `~/Library/Application Support/Stems` is no longer used, except `models/neural`.
 - **DeFormer on a Mac.** The released forward pass holds all 12 stems in memory at once: about 17 GB in half precision
   (counted, not run), or 94 GB where attention is not memory-efficient. The engine runs the same weights one stem and a few frequency rows at a time, in half precision, in about
   9 GB (20 GB on a Mac with 48 GB or more).
@@ -93,8 +119,7 @@ usually just opens.
   Neural Engine also takes part of the model's work while the GPU does the rest, and the CPU splits whole windows of its own.
   Together that made 12 stems 1.6 times as fast on an M2 Max; an M3 with 16 GB, which gets only the kernel, gained about 1.3
   times. The stems differ from the older engine's by at least 65 dB below the mix. Demucs is unchanged. The Neural Engine's
-  models are made on the first split and kept in `models/neural`. An engine set up before 0.13 lacks the tools for that and
-  does without the Neural Engine.
+  models are made on the first split and kept in `~/Library/Application Support/Stems/models/neural`.
 - **Recording.** A Core Audio process tap records the system mix to a 24-bit WAV in
   `~/Music/Stems/Recordings`. No driver is installed; macOS asks once for permission.
 - **Output.** 24-bit WAVs in `~/Music/Stems/<song>/<option>/`. Stems that came out silent are left out.
@@ -110,6 +135,9 @@ usually just opens.
   when the project is reopened.
 - **How it was made.** Each project notes its model and overlap, as in "DeFormer-M, 50% overlap": in the sidebar, under the
   song's name, and as `made` in `project.json`.
+- **Levels.** Each track shows its fader in decibels, to a tenth. Double-click the figure to type one. 0.0 is the stem as it was
+  split, and the most a fader gives.
+- **Track height.** ⌘↑ makes the tracks and their waveforms taller, ⌘↓ shorter. It is remembered.
 - **Loop.** Drag along the strip above the times to set one. Drag its ends or its middle to change it, and click it to turn it
   on or off, or press C. Playback starts from the loop, goes round without a gap, and Return goes back to its start. The loop
   is saved with the project. An end dragged near the playhead snaps to it.
@@ -118,7 +146,7 @@ usually just opens.
   until you scroll away from it.
 - **Menus.** Everything on screen is also in the File, Split and Mix menus.
 - **Keys.** As in Logic: Space plays and pauses, Return goes back to the beginning, C is the loop, comma and period go back and
-  forward 10 seconds, Z and ⌘→ ⌘← zoom.
+  forward 10 seconds, Z and ⌘→ ⌘← zoom, ⌘↑ ⌘↓ change the tracks' height.
 - **Bounce (⌘B).** Mixes the selected tracks at their fader levels into one 24-bit WAV or 320 kbps MP3. Click a track's
   name to select it, with ⌘ or ⇧ for more. Selected tracks are bounced even when muted; with none selected, the bounce is
   what you hear. A mix that would clip is turned down.
@@ -130,3 +158,7 @@ usually just opens.
 ## License
 
 DeFormer's code and checkpoints are CC BY-NC 4.0 (Meta), so this app is for non-commercial use. Demucs is MIT.
+
+EasyAudio and JUCE, which it is made with, are AGPL-3.0 (`cleaner/EasyAudio/LICENSE`). That asks nothing of an app you keep to
+yourself. Give a copy to someone else and they are entitled to the source of the cleaner, and it needs another look at how the
+AGPL sits with DeFormer's non-commercial license.

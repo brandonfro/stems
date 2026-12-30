@@ -26,6 +26,11 @@ nonisolated struct Stem: Sendable, Identifiable, Hashable {
     let url: URL
     /// Loudest moment in dBFS. A stem far below the rest is usually leakage from the others.
     var peak: Double = 0
+    /// How it was cleaned up, when it has been. The cleaned copy sits beside the original, which is kept.
+    var cleanup: Cleanup?
+    var cleaned: URL { url.deletingLastPathComponent().appending(path: "cleaned").appending(path: url.lastPathComponent) }
+    /// The file that is played and exported.
+    var heard: URL { cleanup == nil ? url : cleaned }
     var id: String { name }
     var isQuiet: Bool { peak < -30 }
 
@@ -49,8 +54,11 @@ nonisolated enum EngineEvent: Sendable {
 /// Where the engine lives on disk, and how to run it.
 nonisolated enum Engine {
     static let support = debugFolder("support") ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "Stems")
-    static let python = support.appending(path: "engine/.venv/bin/python")
-    static let models = support.appending(path: "models")
+    /// The engine and models that come inside the app (see prepare.sh). A build without them downloads its own into `support`.
+    private static let inside = Bundle.main.resourceURL?.appending(path: "engine").path ?? ""
+    static let isInside = FileManager.default.isExecutableFile(atPath: inside + "/python/bin/python3.12")
+    static let python = isInside ? URL(filePath: inside + "/python/bin/python3.12") : support.appending(path: "engine/.venv/bin/python")
+    static let models = isInside ? URL(filePath: inside + "/models") : support.appending(path: "models")
     /// The command keeps its own, since the app can be splitting at the same time.
     static let log = support.appending(path: CLI.isRunning ? "command.log" : "engine.log")
 
@@ -67,7 +75,7 @@ nonisolated enum Engine {
     static var script: URL { Bundle.main.url(forResource: "stems_engine", withExtension: "py")! }
     /// There while the engine is being built, so one cut short (by quitting, or a crash) never looks finished.
     private static let unfinished = support.appending(path: "engine/.unfinished")
-    static var isSetUp: Bool { FileManager.default.isExecutableFile(atPath: python.path) && !FileManager.default.fileExists(atPath: unfinished.path) }
+    static var isSetUp: Bool { isInside || FileManager.default.isExecutableFile(atPath: python.path) && !FileManager.default.fileExists(atPath: unfinished.path) }
 
     static var uv: URL? {
         [Bundle.main.url(forAuxiliaryExecutable: "uv")?.path ?? "", "/opt/homebrew/bin/uv", "/usr/local/bin/uv", NSHomeDirectory() + "/.local/bin/uv", NSHomeDirectory() + "/.cargo/bin/uv"]
@@ -76,18 +84,20 @@ nonisolated enum Engine {
 
     /// Runs a command, handing each line it prints to `line`. Returns its exit status.
     nonisolated static func run(_ tool: URL, _ arguments: [String], process: Process = Process(),
-                                environment extra: [String: String] = [:], line: @escaping @Sendable (String) -> Void) async -> Int32 {
+                                environment extra: [String: String] = [:], logs: Bool = true, line: @escaping @Sendable (String) -> Void) async -> Int32 {
         try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
-        FileManager.default.createFile(atPath: log.path, contents: nil)
+        if logs { FileManager.default.createFile(atPath: log.path, contents: nil) }
         process.executableURL = tool
         process.arguments = arguments
         var environment = ProcessInfo.processInfo.environment
         environment["PYTORCH_ENABLE_MPS_FALLBACK"] = "1"
         environment["PYTHONUNBUFFERED"] = "1"
+        environment["PYTHONDONTWRITEBYTECODE"] = "1"       // nothing may change inside the app
+        environment["STEMS_NEURAL"] = support.appending(path: "models/neural").path
         process.environment = environment.merging(extra) { $1 }
         let out = Pipe()
         process.standardOutput = out
-        process.standardError = FileHandle(forWritingAtPath: log.path)
+        process.standardError = logs ? FileHandle(forWritingAtPath: log.path) : FileHandle.nullDevice
         return await withCheckedContinuation { done in
             let reader = Task.detached {
                 do { for try await text in out.fileHandleForReading.bytes.lines { line(text) } } catch {}
@@ -114,12 +124,10 @@ nonisolated enum Engine {
             }
         }
         defer { watcher.cancel(); try? files.removeItem(at: cache) }
-        // The versions Stems was last tried with. DeFormer comes as an archive, since a Mac without Xcode has no git.
-        let packages = ["torch==2.16.0", "torchaudio==2.11.1", "soundfile==0.14.0", "numpy==2.5.5", "demucs==4.1.0", "coremltools==9.0",
-                        "deformer @ https://github.com/facebookresearch/DeFormer/archive/479901744958475bca09d0c1e52ae088752fb056.zip"]
+        guard let packages = Bundle.main.url(forResource: "requirements", withExtension: "txt") else { return false }
         // One process for both steps, so stopping it stops the setup.
         let steps = #""$1" venv --managed-python --python 3.12 --clear "$2" && exec "$1" pip install --python "$2/bin/python" "${@:3}""#
-        let status = await run(URL(filePath: "/bin/bash"), ["-c", steps, "setup", uv.path, venv.path] + packages, process: process,
+        let status = await run(URL(filePath: "/bin/bash"), ["-c", steps, "setup", uv.path, venv.path, "-r", packages.path], process: process,
                                environment: ["UV_CACHE_DIR": cache.path, "UV_PYTHON_INSTALL_DIR": home.appending(path: "python").path]) { _ in }
         try? files.removeItem(at: status == 0 ? unfinished : venv)
         return status == 0

@@ -23,31 +23,54 @@ import Observation
     /// Called whenever a fader, mute, solo or the loop is changed by hand.
     @ObservationIgnored var mixChanged: (() -> Void)?
     @ObservationIgnored private var drawing: Task<Void, Never>?
+    /// Tracks kept silent whatever the mix says, while listening to what cleaning took out of the others.
+    private(set) var hushed: Set<String> = []
 
     func load(_ stems: [Stem], mix: Mix = Mix(), loop: Loop? = nil, draws: Bool = true) {
         stop()
         tracks.forEach { engine.detach($0.node) }
         tracks = stems.compactMap { stem in
-            guard let file = try? AVAudioFile(forReading: stem.url) else { return nil }
+            guard let file = try? AVAudioFile(forReading: stem.heard) else { return nil }
             let node = AVAudioPlayerNode()
             engine.attach(node)
             guard (try? engine.connectNode(node, to: engine.mainMixerNode, format: file.processingFormat)) != nil else { engine.detach(node); return nil }
             return (stem.name, node, file)
         }
         duration = tracks.map { Double($0.file.length) / $0.file.processingFormat.sampleRate }.max() ?? 0
-        position = 0; waveforms = [:]
+        position = 0; waveforms = [:]; hushed = []
         self.mix = mix
         self.loop = loop.flatMap { $0.end <= duration + 0.01 && $0.end - $0.start >= Loop.shortest * 0.9 ? $0 : nil }
         applyVolumes()
         drawing?.cancel()
-        guard draws else { return }
+        if draws { draw() }
+    }
+
+    /// Outlines the tracks that have none yet.
+    private func draw() {
+        drawing?.cancel()
+        let files = tracks.filter { waveforms[$0.name] == nil }.map { ($0.name, $0.file.url) }
         drawing = Task { [weak self] in
-            for stem in stems {
-                let peaks = await Task.detached(priority: .userInitiated) { Waveform(of: stem.url) }.value
+            for (name, url) in files {
+                let peaks = await Task.detached(priority: .userInitiated) { Waveform(of: url) }.value
                 guard !Task.isCancelled else { return }
-                self?.waveforms[stem.name] = peaks
+                self?.waveforms[name] = peaks
             }
         }
+    }
+
+    /// Puts other files on some of the tracks and carries on from the same place, with the same mix.
+    func swap(_ files: [String: URL], hushing: Set<String> = []) {
+        let wasPlaying = isPlaying
+        if wasPlaying { pause() }
+        for index in tracks.indices {
+            guard let url = files[tracks[index].name], let file = try? AVAudioFile(forReading: url) else { continue }
+            tracks[index].file = file
+            waveforms[tracks[index].name] = nil
+        }
+        hushed = hushing
+        applyVolumes()
+        draw()
+        if wasPlaying { play() }
     }
 
     /// Starts from the loop when it is on and the playhead is outside it, as in Logic.
@@ -161,7 +184,7 @@ import Observation
         if wasPlaying { play() }
     }
 
-    func isAudible(_ name: String) -> Bool { mix.isAudible(name) }
+    func isAudible(_ name: String) -> Bool { mix.isAudible(name) && !hushed.contains(name) }
 
     /// Takes over a mix changed elsewhere.
     func setMix(_ new: Mix) { mix = new; applyVolumes() }
