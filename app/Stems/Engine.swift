@@ -115,7 +115,7 @@ nonisolated enum Engine {
         }
         defer { watcher.cancel(); try? files.removeItem(at: cache) }
         // The versions Stems was last tried with. DeFormer comes as an archive, since a Mac without Xcode has no git.
-        let packages = ["torch==2.16.0", "torchaudio==2.11.1", "soundfile==0.14.0", "numpy==2.5.5", "demucs==4.1.0",
+        let packages = ["torch==2.16.0", "torchaudio==2.11.1", "soundfile==0.14.0", "numpy==2.5.5", "demucs==4.1.0", "coremltools==9.0",
                         "deformer @ https://github.com/facebookresearch/DeFormer/archive/479901744958475bca09d0c1e52ae088752fb056.zip"]
         // One process for both steps, so stopping it stops the setup.
         let steps = #""$1" venv --managed-python --python 3.12 --clear "$2" && exec "$1" pip install --python "$2/bin/python" "${@:3}""#

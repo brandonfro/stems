@@ -25,7 +25,7 @@ import urllib.request
 from pathlib import Path
 
 # id -> what the app shows and how the engine runs it. `overlap` is what it uses unless told otherwise. `rate` is processing seconds per second of audio, measured
-# on an M3 MacBook with 16 GB; the app replaces it with this Mac's own figure after the first run of an option.
+# on an M3 MacBook with 16 GB (deformer_m estimated from the old engine's time and deformer_s's gain); the app replaces it with this Mac's own figure after the first run of an option.
 OPTIONS = [
     {"id": "demucs4", "name": "4 stems", "detail": "Drums, bass, vocals and everything else.",
      "family": "demucs", "modelName": "Demucs htdemucs", "model": "htdemucs", "overlap": 0.25, "rate": 0.09,
@@ -34,9 +34,9 @@ OPTIONS = [
      "family": "demucs", "modelName": "Demucs htdemucs_6s", "model": "htdemucs_6s", "overlap": 0.25, "rate": 0.08,
      "stems": ["drums", "bass", "other", "vocals", "guitar", "piano"]},
     {"id": "deformer_s_quick", "name": "12 stems", "detail": "Twelve instrument families.",
-     "family": "deformer", "modelName": "DeFormer-S", "model": "deformer_s", "overlap": 0.1, "rate": 16.0},
+     "family": "deformer", "modelName": "DeFormer-S", "model": "deformer_s", "overlap": 0.1, "rate": 12.0},
     {"id": "deformer_m", "name": "12 stems, best", "detail": "The larger model.",
-     "family": "deformer", "modelName": "DeFormer-M", "model": "deformer_m", "overlap": 0.5, "rate": 56.0},
+     "family": "deformer", "modelName": "DeFormer-M", "model": "deformer_m", "overlap": 0.5, "rate": 43.0},
 ]
 DEFORMER_STEMS = ["drums", "bass", "vocals", "piano", "ac_guitar", "e_guitar", "wind", "pitched_perc", "keys",
                   "sitar", "sfx", "strings"]
@@ -77,13 +77,129 @@ def checkpoint(name: str, models: Path) -> Path:
     return path
 
 
+# Attention's queries, keys and values, made ready in one pass over memory: [R, L, 3, H, D] -> three of [R, H, L, D], with
+# the RMS norm and the rotary embedding on the first two. PyTorch takes about ten passes for the same, a quarter of the time
+# attention takes on an M2 Max.
+READY = """
+#include <metal_stdlib>
+using namespace metal;
+kernel void ready(device const half* qkv [[buffer(0)]], device half* q [[buffer(1)]], device half* k [[buffer(2)]], device half* v [[buffer(3)]],
+                  device const float* q_scale [[buffer(4)]], device const float* k_scale [[buffer(5)]],
+                  device const float* cosines [[buffer(6)]], device const float* sines [[buffer(7)]],
+                  constant uint4& n [[buffer(8)]], constant float& eps [[buffer(9)]], uint3 at [[thread_position_in_grid]]) {
+  const uint l = at.x, h = at.y, r = at.z, L = n.x, H = n.y, D = n.z;
+  const ulong from = (ulong(r) * L + l) * 3 * H * D, to = ((ulong(r) * H + h) * L + l) * D;
+  device const half* in[2] = {qkv + from + h * D, qkv + from + (H + h) * D};
+  device half* out[2] = {q + to, k + to};
+  device const float* scale[2] = {q_scale, k_scale};
+  device const float* c = cosines + l * D; device const float* s = sines + l * D;
+  for (uint w = 0; w < 2; w++) {
+    float sum = 0;
+    for (uint i = 0; i < D; i += 4) { const float4 x = float4(*(device const packed_half4*)(in[w] + i)); sum += dot(x, x); }
+    const float g = rsqrt(sum / D + eps);
+    for (uint i = 0; i < D; i += 2) {
+      const float a = in[w][i] * g * scale[w][i], b = in[w][i + 1] * g * scale[w][i + 1];
+      out[w][i] = half(a * c[i] - b * s[i]);
+      out[w][i + 1] = half(b * c[i + 1] + a * s[i + 1]);
+    }
+  }
+  device const half* from_v = qkv + from + (2 * H + h) * D;
+  for (uint i = 0; i < D; i += 4) *(device packed_half4*)(v + to + i) = *(device const packed_half4*)(from_v + i);
+}
+"""
+
+
+def memory() -> int:
+    """Bytes of memory this Mac has."""
+    import os
+    return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+
+
+NEURAL_TOKENS = 16384   # how many positions the Neural Engine takes at a time
+
+
+def neural_layers(model, name: str, models: Path) -> int:
+    """Hands DeFormer's position-wise layers to the Neural Engine, which works alongside the GPU. Returns how many.
+
+    Each is made into a Core ML model the first time and kept beside the weights. The norm and the sum around it stay on the
+    GPU in full precision, so the results are as close to full precision as the GPU's own.
+    """
+    import shutil
+    import tempfile
+    import threading
+    import coremltools as ct
+    import numpy as np
+    import torch
+    from coremltools.converters.mil import Builder as mb
+    from coremltools.converters.mil.mil import types
+    from deformer.model.layers import ResidualMLP
+
+    def convert(mlp, width: int):       # as convolutions, the form the Neural Engine is fast at
+        def half(t):
+            return t.detach().cpu().numpy().astype(np.float16)
+
+        @mb.program(input_specs=[mb.TensorSpec(shape=(1, width, 1, NEURAL_TOKENS), dtype=types.fp16)], opset_version=ct.target.macOS15)
+        def program(x):
+            h = mb.conv(x=x, weight=half(mlp[0].weight)[:, :, None, None], bias=half(mlp[0].bias))
+            h = mb.gelu(x=h, mode="EXACT")
+            return mb.conv(x=h, weight=half(mlp[2].weight)[:, :, None, None], bias=half(mlp[2].bias), name="y")
+
+        return ct.convert(program, convert_to="mlprogram", compute_units=ct.ComputeUnit.CPU_AND_NE, minimum_deployment_target=ct.target.macOS15)
+
+    folder = models / "neural"
+    folder.mkdir(parents=True, exist_ok=True)
+    turn = threading.Lock()             # one piece at a time; more only wait inside Core ML
+
+    def hand_over(module, file: Path):
+        width = module.mlp[0].in_features
+        if not file.exists():
+            made = convert(module.mlp, width)
+            with tempfile.TemporaryDirectory(dir=folder) as aside:
+                shutil.copytree(made.get_compiled_model_path(), Path(aside) / file.name)
+                (Path(aside) / file.name).rename(file)
+        neural, norm = ct.models.CompiledMLModel(str(file), compute_units=ct.ComputeUnit.CPU_AND_NE), module.norm
+
+        def forward(x):
+            h = norm(x).flatten(0, -2).half()
+            n = h.shape[0]
+            h = torch.nn.functional.pad(h, (0, 0, 0, -n % NEURAL_TOKENS)).view(-1, NEURAL_TOKENS, width).transpose(1, 2).contiguous().cpu().numpy()
+            y = np.empty_like(h)
+            for i in range(len(h)):
+                with turn:
+                    y[i] = neural.predict({"x": h[i][None, :, None, :]})["y"][0, :, 0, :]
+            return x + torch.from_numpy(y).to(x.device).transpose(1, 2).reshape(-1, width)[:n].view_as(x)
+
+        module.forward = forward
+
+    # Not the two in the decoder: they'd save 2% more, but there the Neural Engine's rounding comes through 15 dB louder.
+    found = [m for m in model.bottleneck.modules() if isinstance(m, ResidualMLP)]
+    for i, module in enumerate(found):
+        hand_over(module, folder / f"{name}_{i}.mlmodelc")
+    return len(found)
+
+
 def lean_deformer(model, device: str):
     """A function [1, C, L] -> [K, C, L] that runs the released DeFormer within a Mac's memory."""
     import torch
     from deformer.model import blocks, layers
 
-    budget = 0.1e9   # bytes of attention scores per call; smaller is no slower on Apple GPUs
-    attention = layers.JointAttention.forward
+    # Bytes of attention scores per call. Several rows at once keep a big GPU busy; a Mac with little memory can't spare it.
+    budget = 1.6e9 if memory() > 30e9 else 0.1e9
+    released = getattr(layers.JointAttention, "released", layers.JointAttention.forward)
+    library = torch.mps.compile_shader(READY) if torch.backends.mps.is_available() else None
+    turns = {}      # the rotary embedding's cosines and sines, the same for every call of a layer
+
+    def attention(self, x, ids):
+        if x.device.type != "mps":
+            return released(self, x, ids)
+        r, n, c = x.shape
+        if id(ids) not in turns:
+            turns[id(ids)] = [t.float().contiguous() for t in self.rope(ids)]
+        qkv = self.qkv(x).half().contiguous()
+        q, k, v = (torch.empty(r, self.num_heads, n, self.head_dim, device=x.device, dtype=torch.float16) for _ in range(3))
+        library.ready(qkv, q, k, v, self.q_norm.scale.float(), self.k_norm.scale.float(), *turns[id(ids)],
+                      [n, self.num_heads, self.head_dim, 0], self.q_norm.eps, threads=(n, self.num_heads, r), arg_casts={8: "int32"})
+        return self.out(torch.nn.functional.scaled_dot_product_attention(q, k, v).transpose(1, 2).reshape(r, n, c))
 
     def attention_in_pieces(self, x, ids):
         n = x.shape[1]
@@ -92,7 +208,7 @@ def lean_deformer(model, device: str):
             return attention(self, x, ids)
         return torch.cat([attention(self, x[i:i + rows], ids) for i in range(0, x.shape[0], rows)])
 
-    mlp = layers.ResidualMLP.forward
+    mlp = getattr(layers.ResidualMLP, "released", layers.ResidualMLP.forward)
 
     def mlp_in_pieces(self, x):
         axis = 0 if x.dim() == 3 else 1
@@ -100,6 +216,7 @@ def lean_deformer(model, device: str):
         step = max(1, n // 12)
         return torch.cat([mlp(self, x.narrow(axis, i, min(step, n - i))) for i in range(0, n, step)], dim=axis)
 
+    layers.JointAttention.released, layers.ResidualMLP.released = released, mlp
     layers.JointAttention.forward = attention_in_pieces
     layers.ResidualMLP.forward = mlp_in_pieces
     half = device != "cpu"
@@ -120,6 +237,7 @@ def lean_deformer(model, device: str):
                 out.append(x.float())
         return model._istft(torch.cat(out), 1)[0, ..., :length]
 
+    separate.model = model
     return separate
 
 
@@ -141,6 +259,85 @@ def load(option: dict, models: Path, device: str):
 
     inner = model.models[0] if hasattr(model, "models") else model   # the release wraps one model in a bag
     return separate, int(float(inner.segment) * model.samplerate), model.samplerate, list(model.sources)
+
+
+def workers(option: dict, models: Path, device: str, separate, windows: int) -> list:
+    """Who separates the windows: (function, whether it is the slow helper). One on the GPU, and on a Mac with memory to spare for
+    DeFormer, two on the GPU that hand part of their work to the Neural Engine and wait for it in turn, and one on the CPU."""
+    def on(where, run):
+        return lambda x: run(x.to(where)).float().cpu()
+
+    crew = [(on(device, separate), False)]
+    if option["family"] != "deformer" or device != "mps" or memory() < 48e9 or windows < 4:
+        return crew
+    try:
+        neural_layers(separate.model, option["model"], models)
+        crew.append((on(device, separate), False))
+    except Exception as e:      # no Core ML tools, or a layer it can't make: the GPU does it all
+        print(f"without the Neural Engine: {type(e).__name__}: {e}", file=sys.stderr)
+    helper, *_ = load(option, models, "cpu")
+    crew.append((on("cpu", helper), True))
+    return crew
+
+
+def share(crew: list, count: int, window, add, report) -> None:
+    """Separates every window, each by whoever is free. The slow helper only takes one while the others would still be busy
+    when it is finished, so nobody waits for it at the end."""
+    import threading
+
+    lock, left, done, problems = threading.Lock(), list(range(count)), 0, []
+    fast = sum(not slow for _, slow in crew)
+    began, helper_time, by_fast = time.time(), None, 0
+
+    def take(slow: bool):
+        if problems or not left:
+            return None
+        if slow:
+            pace = (time.time() - began) / by_fast if by_fast else None      # seconds the others need for each window
+            if len(left) < 10 if helper_time is None or pace is None else len(left) * pace < helper_time * 1.1:
+                return None
+            return left.pop()
+        return left.pop(0)
+
+    def work(run, slow: bool) -> None:
+        nonlocal done, helper_time, by_fast
+        while True:
+            with lock:
+                i = take(slow)
+            if i is None:
+                return
+            started = time.time()
+            try:
+                stems = run(window(i))
+            except Exception as e:
+                with lock:
+                    if slow:            # the others can do without it
+                        left.append(i)
+                        print(f"without the CPU: {type(e).__name__}: {e}", file=sys.stderr)
+                    else:
+                        problems.append(e)
+                return
+            with lock:
+                add(i, stems)
+                done += 1
+                if slow:
+                    helper_time = time.time() - started
+                else:
+                    by_fast += 1
+                if by_fast >= fast or done == count:        # the first ones finish together, and say nothing about the pace alone
+                    report(done)
+
+    threads = [threading.Thread(target=work, args=member, daemon=True) for member in crew[1:]]
+    for thread in threads:
+        thread.start()
+    work(*crew[0])
+    for thread in threads:
+        if not problems:
+            thread.join()
+    if problems:
+        raise problems[0]
+    if left:        # handed back by the helper after the others had finished
+        work(*crew[0])
 
 
 def split(option: dict, source: Path, out: Path, models: Path, device: str, normalize: bool = False) -> None:
@@ -171,13 +368,19 @@ def split(option: dict, source: Path, out: Path, models: Path, device: str, norm
     weight = torch.hann_window(seg, periodic=True).clamp_min(1e-2)
     acc = torch.zeros(len(names), 2, wav.shape[-1])
     norm = torch.zeros(wav.shape[-1])
+    crew = workers(option, models, device, separate, len(starts))
     say("start", windows=len(starts), audio_seconds=samples_in / rate)
     began = time.time()
-    for i, s in enumerate(starts):
-        stems = separate(wav[None, :, s:s + seg].to(device)).float().cpu()
+
+    def add(i: int, stems) -> None:
+        s = starts[i]
         acc[..., s:s + seg] += stems * weight
         norm[s:s + seg] += weight
-        say("window", done=i + 1, of=len(starts), seconds=time.time() - began)
+
+    def window(i: int):
+        return wav[None, :, starts[i]:starts[i] + seg]
+
+    share(crew, len(starts), window, add, lambda done: say("window", done=done, of=len(starts), seconds=time.time() - began))
     stems = (acc / norm.clamp_min(1e-8))[..., :n]
     if normalize:      # a stem can peak above the song it came from; turn all of them down alike rather than clip it
         stems = stems * min(1.0, ceiling / max(float(stems.abs().max()), 1e-6))

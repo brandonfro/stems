@@ -18,12 +18,15 @@ and play, solo or drag out the results.
 
 ## Options and how long they take
 
-| Option | Model | Time for each minute of audio (M3, 16 GB) |
-|---|---|---|
-| 4 stems | Demucs `htdemucs` | about 6 seconds |
-| 6 stems | Demucs `htdemucs_6s` | about 6 seconds |
-| 12 stems | DeFormer-S, windows overlap 10% | about 16 minutes |
-| 12 stems, best | DeFormer-M, windows overlap 50% | about 55 minutes (from one window) |
+| Option | Model | Each minute of audio, M3 with 16 GB | Each minute of audio, M2 Max with 64 GB |
+|---|---|---|---|
+| 4 stems | Demucs `htdemucs` | about 6 seconds | 2.6 seconds |
+| 6 stems | Demucs `htdemucs_6s` | about 6 seconds | 2.8 seconds |
+| 12 stems | DeFormer-S, windows overlap 10% | about 12 minutes | 1 minute 58 |
+| 12 stems, best | DeFormer-M, windows overlap 50% | about 43 minutes (estimated) | 9 minutes 49 |
+
+The M2 Max figures (30 GPU cores) are medians of three splits of a 3:21 song, start to finish. The 12-stem runs were within 0.3%
+of each other. The M3's 12-stem figure is from one run that was stopped near its end, with memory short.
 
 Before a split, a slider sets how much the windows overlap, from 10% to 80%, and the ∞ button goes to 90%. More overlap means
 each moment is split more times and the results blended, so joins are smoother. The time goes with it: 50% takes twice as long
@@ -85,7 +88,13 @@ usually just opens.
   DeFormer). Models go in `~/Library/Application Support/Stems/models` and are checked against their published SHA-256.
 - **DeFormer on a Mac.** The released forward pass holds all 12 stems in memory at once: about 17 GB in half precision
   (counted, not run), or 94 GB where attention is not memory-efficient. The engine runs the same weights one stem and a few frequency rows at a time, in half precision, in about
-  9 GB.
+  9 GB (20 GB on a Mac with 48 GB or more).
+- **Using the whole Mac.** For 12 stems, a Metal kernel prepares the attention in one pass. With 48 GB of memory or more, the
+  Neural Engine also takes part of the model's work while the GPU does the rest, and the CPU splits whole windows of its own.
+  Together that made 12 stems 1.6 times as fast on an M2 Max; an M3 with 16 GB, which gets only the kernel, gained about 1.3
+  times. The stems differ from the older engine's by at least 65 dB below the mix. Demucs is unchanged. The Neural Engine's
+  models are made on the first split and kept in `models/neural`. An engine set up before 0.13 lacks the tools for that and
+  does without the Neural Engine.
 - **Recording.** A Core Audio process tap records the system mix to a 24-bit WAV in
   `~/Music/Stems/Recordings`. No driver is installed; macOS asks once for permission.
 - **Output.** 24-bit WAVs in `~/Music/Stems/<song>/<option>/`. Stems that came out silent are left out.
