@@ -515,6 +515,27 @@ def midi(source: Path, out: Path, models: Path, stem: str | None, tempo_from: li
     say("midi", path=str(out), notes=len(onsets), bpm=round(grid.bpm, 2) if grid is not None else None, seconds=time.time() - started)
 
 
+MIDI_FILES = [("MuScriptor/assets", BEATS), ("MuScriptor/muscriptor-medium", "config.json"), ("MuScriptor/muscriptor-medium", "model.safetensors")]
+MIDI_STEPS = "Accept its license at https://huggingface.co/MuScriptor/muscriptor-medium, run uvx hf auth login, then try again."
+MIDI_HELP = {
+    "GatedRepoError": "MuScriptor's makers give its model only to an account that has accepted its license. " + MIDI_STEPS,
+    "LocalTokenNotFoundError": "MuScriptor's model needs a Hugging Face login. " + MIDI_STEPS,
+}
+
+
+def fetch_midi(folder: Path) -> None:
+    """MuScriptor's files, downloaded with this Mac's Hugging Face login. The weights come last, so a folder with them is whole."""
+    import shutil
+    from huggingface_hub import hf_hub_download
+    folder.mkdir(parents=True, exist_ok=True)
+    try:
+        for repo, file in MIDI_FILES:
+            if not (folder / file).exists():
+                hf_hub_download(repo_id=repo, filename=file, local_dir=folder)
+    finally:
+        shutil.rmtree(folder / ".cache", ignore_errors=True)      # the downloader's notes
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="command", required=True)
@@ -530,6 +551,8 @@ def main() -> None:
     f = sub.add_parser("fetch")
     f.add_argument("--model", required=True, choices=list(CHECKPOINTS))
     f.add_argument("--models", required=True, type=Path)
+    g = sub.add_parser("fetch-midi")
+    g.add_argument("--models", required=True, type=Path, help="the folder MuScriptor's files go in")
     b = sub.add_parser("bounce")
     b.add_argument("--track", required=True, action="append", nargs=2, metavar=("FILE", "LEVEL"))
     b.add_argument("--out", required=True, type=Path)
@@ -551,6 +574,15 @@ def main() -> None:
             import traceback
             traceback.print_exc()
             say("error", message=f"{type(e).__name__}: {e}")
+            sys.exit(1)
+        return
+    if args.command == "fetch-midi":
+        try:
+            fetch_midi(args.models)
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            say("error", message=MIDI_HELP.get(type(e).__name__, f"MuScriptor's model couldn't be downloaded ({type(e).__name__})."))
             sys.exit(1)
         return
     if args.command == "fetch":

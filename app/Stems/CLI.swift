@@ -68,6 +68,7 @@ enum CLI {
     Setting up
       stems models                   The engine and the models, and which are here.
       stems download [MODEL...]      Download the engine and those models, or everything.
+      stems download midi            Download MuScriptor's model for MIDI, with this Mac's Hugging Face login.
       stems install [FOLDER]         Put the stems command on your path.
 
     --json gives list, show, split, record and models as JSON. --force replaces a file that is there.
@@ -491,6 +492,15 @@ enum CLI {
     }
 
     private static func download(_ names: [String]) async throws {
+        if names == ["midi"] {
+            guard !Work.hasMIDI else { print("MuScriptor's model is here."); return }
+            print("Downloading MuScriptor's model, 1.2 GB.")
+            let process = Process(), stop = onStop { process.terminate() }
+            defer { stop.forEach { $0.cancel() } }
+            try await Work.fetchMIDI(process: process)
+            print("MuScriptor's model is here.")
+            return
+        }
         let known = Set(([.engine] + Download.models).map(\.id))
         if let odd = names.first(where: { !known.contains($0) }) { throw Usage(message: "There is no model called \(odd). stems models lists them.") }
         let setup = Setup()

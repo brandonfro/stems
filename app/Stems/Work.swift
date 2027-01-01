@@ -131,9 +131,24 @@ nonisolated enum Work {
     // MARK: MIDI
 
     /// MuScriptor's model. Its makers give it only to someone who has accepted its license, so it is inside the app only when
-    /// whoever built the app had (see prepare.sh).
-    static var hasMIDI: Bool { FileManager.default.fileExists(atPath: Engine.models.appending(path: "muscriptor/model.safetensors").path) }
-    static let noMIDI = "This copy of Stems was built without MuScriptor's model, which writes the MIDI. The README says how to add it, under MIDI."
+    /// whoever built the app had (see prepare.sh). Otherwise `fetchMIDI` puts it beside the other downloads.
+    static var midiModels: URL {
+        let inside = Engine.models.appending(path: "muscriptor"), own = Engine.support.appending(path: "models/muscriptor")
+        return FileManager.default.fileExists(atPath: inside.appending(path: "model.safetensors").path) ? inside : own
+    }
+    static var hasMIDI: Bool { FileManager.default.fileExists(atPath: midiModels.appending(path: "model.safetensors").path) }
+    static let noMIDI = "MuScriptor's model, which writes the MIDI, isn't on this Mac yet. Accept its license at "
+        + "huggingface.co/MuScriptor/muscriptor-medium, then run these in Terminal: uvx hf auth login, and stems download midi."
+
+    /// Downloads MuScriptor's model (1.2 GB) with the Hugging Face login on this Mac.
+    static func fetchMIDI(process: Process = Process()) async throws {
+        guard Engine.isSetUp else { throw Failure("The engine isn't here yet. Run stems download first.") }
+        let folder = Engine.support.appending(path: "models/muscriptor"), problems = Lines()
+        let status = await Engine.run(Engine.python, [Engine.script.path, "fetch-midi", "--models", folder.path], process: process) { line in
+            if case .error(let message) = Engine.parse(line) { problems.add(message) }
+        }
+        guard status == 0 else { throw Failure(problems.all.last ?? "MuScriptor's model couldn't be downloaded. Details are in \(Engine.log.path).") }
+    }
 
     /// Writes the notes played in a stem as a MIDI file, with the tempo and bar lines of the whole song. The notes are kept in
     /// the project's `midi` folder, so asking again takes no time unless the stem has been cleaned up differently since.
@@ -148,7 +163,7 @@ nonisolated enum Work {
             defer { ProcessInfo.processInfo.endActivity(awake) }
             try files.createDirectory(at: kept.deletingLastPathComponent(), withIntermediateDirectories: true)
             let problems = Lines()
-            let words = [Engine.script.path, "midi", "--input", stem.heard.path, "--stem", stem.name, "--out", kept.path, "--models", Engine.models.path, "--tempo-from"]
+            let words = [Engine.script.path, "midi", "--input", stem.heard.path, "--stem", stem.name, "--out", kept.path, "--models", midiModels.deletingLastPathComponent().path, "--tempo-from"]
             let status = await Engine.run(Engine.python, words + project.stems.map(\.url.path), process: process) { line in
                 switch Engine.parse(line) {
                 case .window(let done, let of, _): update(Double(done) / Double(max(of, 1)))

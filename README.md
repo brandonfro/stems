@@ -11,6 +11,28 @@ and play, solo, clean up or drag out the results. Everything it needs is inside 
 |---|---|
 | ![A slider from quick to smooth, with the model above it and the time it will take below](docs/options.png) | ![The Clean Up panel beside four cleaned tracks](docs/cleanup.png) |
 
+## Installing
+
+```
+brew trust brandonfro/stems
+brew install brandonfro/stems/stems
+```
+
+Homebrew builds Stems from this source on your Mac (Apple silicon, macOS 27, Xcode). It takes several minutes and downloads a
+few gigabytes of models from their makers. When it is done, `brew` says where the app is and how to link it into Applications.
+MIDI needs one more download afterwards: see [MIDI](#midi).
+
+To build it by hand, with [uv](https://docs.astral.sh/uv/) and [XcodeGen](https://github.com/yonaskolb/XcodeGen) installed:
+
+```
+git clone https://github.com/brandonfro/stems.git
+cd stems
+./prepare.sh                  # gathers the cleaner, the engine and the models: a few gigabytes
+cd app
+xcodegen generate             # after putting your own development team in project.yml
+xcodebuild -project Stems.xcodeproj -scheme Stems -configuration Release -allowProvisioningUpdates build
+```
+
 | Path | What |
 |---|---|
 | `prepare.sh` | Gathers what goes inside the app: the cleaner, the engine and the models (1.8 GB, in `app/Bundled`). Run it once before building. |
@@ -79,15 +101,16 @@ MuScriptor hears. The tempo and bar lines are taken from the whole song, so the 
 with the audio. The notes are kept in the project's `midi` folder, and a second export of the same stem takes no time. A click
 on the button while it works stops it.
 
-MuScriptor's makers give its model only to a Hugging Face account that has accepted its license, so `prepare.sh` can't fetch it
-for you unasked. Once, before building:
+MuScriptor's makers give its model only to a Hugging Face account that has accepted its license, so it can't be fetched for
+you unasked. Once:
 
 1. Accept the license at [huggingface.co/MuScriptor/muscriptor-medium](https://huggingface.co/MuScriptor/muscriptor-medium).
    It is free and granted at once. It is CC BY-NC 4.0, and adds that you must hold the rights to the music you transcribe.
 2. `uvx hf auth login`
-3. `./prepare.sh`, then build.
+3. `stems download midi`, which fetches the model (1.2 GB) into Stems' folder in Application Support. When building by hand,
+   `./prepare.sh` after step 2 puts it inside the app instead.
 
-A build made without it works as before, and the button says what is missing. Sheet music is left out: MuScriptor makes it with
+Until then everything else works, and the button says what is missing. Sheet music is left out: MuScriptor makes it with
 MuseScore, which would have to be installed separately.
 
 ## The `stems` command
