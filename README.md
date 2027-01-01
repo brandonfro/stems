@@ -14,8 +14,8 @@ and play, solo, clean up or drag out the results. Everything it needs is inside 
 ## Installing
 
 ```
-brew trust brandonfro/stems
-brew install brandonfro/stems/stems
+brew trust brandonfro/tap
+brew install brandonfro/tap/stems
 ```
 
 Homebrew builds Stems from this source on your Mac (Apple silicon, macOS 27, Xcode). It takes several minutes and downloads a
