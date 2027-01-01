@@ -16,8 +16,6 @@
     color-scheme: light dark;
     --page: #ffffff; --text: #1d1d1f; --quiet: #515154; --line: #d2d2d7; --raised: #f5f5f7;
     --link: #0060d0; --on-link: #ffffff;
-    /* The first three track colors, as in the icon. */
-    --drums: #0a84ff; --bass: #30b455; --vocals: #f59a0a;
   }
   @media (prefers-color-scheme: dark) {
     :root { --page: #161617; --text: #f5f5f7; --quiet: #a1a1a6; --line: #424245; --raised: #1f1f21; --link: #4aa3ff; --on-link: #0b1a2b; }
@@ -42,12 +40,13 @@
   header { border-bottom: 1px solid var(--line); }
   header .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 20px; padding-top: 8px; padding-bottom: 8px; }
   .name { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; color: var(--text); text-decoration: none; }
-  .name img { width: 32px; height: 32px; }
+  .name img { width: 36px; height: 36px; }
   nav ul { display: flex; flex-wrap: wrap; gap: 0 4px; list-style: none; margin: 0 -10px; padding: 0; }
   nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; color: var(--text); text-decoration: none; font-size: 0.94rem; }
   nav a:hover { text-decoration: underline; }
 
-  .hero { padding-top: 72px; padding-bottom: 28px; }
+  .hero { padding-top: 56px; padding-bottom: 28px; }
+  .hero .icon { display: block; width: 128px; height: 128px; margin: 0 0 12px -14px; }      /* the icon has its own margin inside the picture */
   .hero p.lead { font-size: clamp(1.1rem, 2.2vw, 1.3rem); color: var(--quiet); max-width: 36em; margin-top: 20px; }
   .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
   .button { display: inline-flex; align-items: center; min-height: 48px; padding: 0 22px; border-radius: 12px; font-weight: 600; text-decoration: none; border: 1px solid var(--link); }
@@ -58,15 +57,9 @@
   .button:active { transform: translateY(1px); opacity: 1; }
   @media (prefers-reduced-motion: reduce) { .button:active { transform: none; } }
 
-  /* Three stems of the same length, stacked, drawn as the app draws a track: a pale lane with bars 2 wide and 1 apart. */
-  .lanes { display: grid; gap: 5px; margin-top: 44px; }
-  .lanes i { display: block; height: 14px; border-radius: 5px; background:
-      repeating-linear-gradient(90deg, var(--c) 0 2px, transparent 2px 3px) 8px 50% / calc(var(--w) - 16px) 6px no-repeat,
-      color-mix(in srgb, var(--c) 20%, transparent); }
-
   figure { margin: 0; }
   .shot { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); }
-  .hero figure { margin-top: 20px; }
+  .hero figure { margin-top: 44px; }
   figcaption { font-size: 0.88rem; color: var(--quiet); margin-top: 10px; }
 
   section { padding: 72px 0; }
@@ -107,14 +100,13 @@
   .terms p { margin-top: 6px; color: var(--quiet); }
 
   footer { border-top: 1px solid var(--line); padding: 28px 0 44px; font-size: 0.9rem; color: var(--quiet); }
-  footer .lanes { margin: 0 0 24px; }
   footer a { display: inline-block; padding: 12px 0; }
 </style>
 </head>
 <body>
 <header>
   <div class="wrap">
-    <a class="name" href="#top"><img src="icon.png" width="32" height="32" alt="">Stems</a>
+    <a class="name" href="#top"><img src="icon.png" width="36" height="36" alt="">Stems</a>
     <nav aria-label="Sections">
       <ul>
         <li><a href="#does">What it does</a></li>
@@ -129,14 +121,12 @@
 
 <main id="top">
   <div class="wrap hero">
+    <img class="icon" src="icon.png" width="128" height="128" alt="The Stems app icon: three stems stacked, in blue, green and orange.">
     <h1>Split a song into stems on your Mac.</h1>
     <p class="lead">Open an audio file, or record what the Mac is playing. Stems separates it into 4, 6 or 12 tracks that you can play, solo, clean up, drag into Logic or write out as MIDI. It works offline, on Apple silicon.</p>
     <div class="actions">
       <a class="button main" href="#build">Build it from source</a>
       <a class="button other" href="https://github.com/brandonfro/stems">Read the code on GitHub</a>
-    </div>
-    <div class="lanes" aria-hidden="true">
-      <i style="--c: var(--drums); --w: 100%"></i><i style="--c: var(--bass); --w: 100%"></i><i style="--c: var(--vocals); --w: 100%"></i>
     </div>
     <figure>
       <img class="shot" src="mixer.png" width="1600" height="1231" fetchpriority="high" alt="The Stems window: a song split into 12 stems, each on its own track with mute, solo and a fader, and a loop set above them.">
@@ -233,9 +223,6 @@ xcodebuild -project Stems.xcodeproj -scheme Stems \
 
 <footer>
   <div class="wrap">
-    <div class="lanes" aria-hidden="true">
-      <i style="--c: var(--drums); --w: 100%"></i><i style="--c: var(--bass); --w: 100%"></i><i style="--c: var(--vocals); --w: 100%"></i>
-    </div>
     <p>Stems is free software for non-commercial use. <a href="https://github.com/brandonfro/stems">Source on GitHub</a></p>
   </div>
 </footer>
