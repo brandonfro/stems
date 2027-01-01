@@ -16,4 +16,5 @@ It should look like an app Apple ships with macOS 27. Notes is the reference for
 - **Clean Up:** an inspector on the right, as in Pages. Preset, what to listen to, then EasyAudio's sections, all closed. Sparkles by a track's name mean it was cleaned.
 - **Welcome screen** (only in a build without the engine inside): the icon, one list of downloads, one button. A bar appears only on the row that is downloading, with one bar for everything below. The icon also stands on the empty start screen.
 - **Sidebar:** one plain list until a project is saved, then two headings: Saved for .stem files, Splits for the library.
+- **MIDI:** a keys button on every track, after mute and solo and drawn like them (asked for by the user, 2027-01-01). While it works it shows a small round progress, and a click stops it.
 - **Menus:** everything on screen is also in the menu bar.

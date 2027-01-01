@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stems: split a song into stems on your Mac</title>
+<meta name="description" content="Stems is a Mac app that splits a song into 4, 6 or 12 stems, cleans them up and writes any track out as MIDI. It runs offline on Apple silicon, and the source is on GitHub.">
+<meta property="og:title" content="Stems: split a song into stems on your Mac">
+<meta property="og:description" content="Split a song into 4, 6 or 12 stems, clean them up and write any track out as MIDI. Offline, on Apple silicon.">
+<meta property="og:image" content="https://brandonfro.github.io/stems/mixer.png">
+<meta property="og:type" content="website">
+<link rel="icon" type="image/png" href="icon.png">
+<style>
+  /* The app uses the system's own font and colors (DESIGN.md), so the page does too, and follows the Mac's light or dark setting as the app does. */
+  :root {
+    color-scheme: light dark;
+    --page: #ffffff; --text: #1d1d1f; --quiet: #515154; --line: #d2d2d7; --raised: #f5f5f7;
+    --link: #0060d0; --on-link: #ffffff;
+    /* The first three track colors, as in the icon. */
+    --drums: #0a84ff; --bass: #30b455; --vocals: #f59a0a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --page: #161617; --text: #f5f5f7; --quiet: #a1a1a6; --line: #424245; --raised: #1f1f21; --link: #4aa3ff; --on-link: #0b1a2b; }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body { margin: 0; background: var(--page); color: var(--text); font: 17px/1.55 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif; -webkit-text-size-adjust: 100%; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+  a { color: var(--link); text-underline-offset: 3px; cursor: pointer; }
+  a:hover { text-decoration-thickness: 2px; }
+  a:active { opacity: 0.7; }
+  :focus-visible { outline: 3px solid var(--link); outline-offset: 3px; border-radius: 4px; }
+  h1, h2, h3 { line-height: 1.12; letter-spacing: -0.015em; margin: 0; }
+  h1 { font-size: clamp(2.3rem, 6vw, 4rem); font-weight: 700; max-width: 14em; }
+  h2 { font-size: clamp(1.6rem, 3.6vw, 2.3rem); font-weight: 700; }
+  h3 { font-size: 1.15rem; font-weight: 600; letter-spacing: 0; }
+  p { margin: 0; }
+  p, li, dd, figcaption { overflow-wrap: anywhere; }      /* a long address must not push a phone's page sideways */
+  .quiet { color: var(--quiet); }
+
+  header { border-bottom: 1px solid var(--line); }
+  header .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 20px; padding-top: 8px; padding-bottom: 8px; }
+  .name { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; color: var(--text); text-decoration: none; }
+  .name img { width: 32px; height: 32px; }
+  nav ul { display: flex; flex-wrap: wrap; gap: 0 4px; list-style: none; margin: 0 -10px; padding: 0; }
+  nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; color: var(--text); text-decoration: none; font-size: 0.94rem; }
+  nav a:hover { text-decoration: underline; }
+
+  .hero { padding-top: 72px; padding-bottom: 28px; }
+  .hero p.lead { font-size: clamp(1.1rem, 2.2vw, 1.3rem); color: var(--quiet); max-width: 36em; margin-top: 20px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+  .button { display: inline-flex; align-items: center; min-height: 48px; padding: 0 22px; border-radius: 12px; font-weight: 600; text-decoration: none; border: 1px solid var(--link); }
+  .button.main { background: var(--link); color: var(--on-link); }
+  .button.main:hover { filter: brightness(1.12); }
+  .button.other { color: var(--link); }
+  .button.other:hover { background: var(--raised); }
+  .button:active { transform: translateY(1px); opacity: 1; }
+  @media (prefers-reduced-motion: reduce) { .button:active { transform: none; } }
+
+  /* Three stems of the same length, stacked, drawn as the app draws a track: a pale lane with bars 2 wide and 1 apart. */
+  .lanes { display: grid; gap: 5px; margin-top: 44px; }
+  .lanes i { display: block; height: 14px; border-radius: 5px; background:
+      repeating-linear-gradient(90deg, var(--c) 0 2px, transparent 2px 3px) 8px 50% / calc(var(--w) - 16px) 6px no-repeat,
+      color-mix(in srgb, var(--c) 20%, transparent); }
+
+  figure { margin: 0; }
+  .shot { display: block; width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line); }
+  .hero figure { margin-top: 20px; }
+  figcaption { font-size: 0.88rem; color: var(--quiet); margin-top: 10px; }
+
+  section { padding: 72px 0; }
+  section + section { border-top: 1px solid var(--line); }
+  .intro { max-width: 38em; margin-top: 14px; color: var(--quiet); }
+
+  .pair { display: grid; grid-template-columns: 5fr 7fr; gap: 40px; align-items: center; margin-top: 44px; }
+  .pair.flip { grid-template-columns: 7fr 5fr; }
+  .pair.flip .words { order: 2; }
+  .pair p { margin-top: 10px; color: var(--quiet); }
+  @media (max-width: 760px) {
+    .pair, .pair.flip { grid-template-columns: 1fr; gap: 20px; }
+    .pair.flip .words { order: 0; }
+    .hero { padding-top: 44px; }
+    section { padding: 52px 0; }
+  }
+
+  dl.more { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 28px 40px; margin: 56px 0 0; }
+  dl.more dt { font-weight: 600; }
+  dl.more dd { margin: 4px 0 0; color: var(--quiet); }
+
+  .scroll { overflow-x: auto; margin-top: 32px; border: 1px solid var(--line); border-radius: 12px; }
+  table { border-collapse: collapse; width: 100%; min-width: 620px; font-size: 0.95rem; }
+  th, td { text-align: left; padding: 13px 16px; vertical-align: top; }
+  thead th { background: var(--raised); font-weight: 600; }
+  tbody tr + tr > * { border-top: 1px solid var(--line); }
+  tbody th { font-weight: 600; white-space: nowrap; }
+  td.time { font-variant-numeric: tabular-nums; }
+  .note { font-size: 0.9rem; color: var(--quiet); max-width: 46em; margin-top: 14px; }
+
+  ol.steps { margin: 28px 0 0; padding-left: 1.3em; max-width: 44em; }
+  ol.steps li { margin-top: 18px; padding-left: 6px; }
+  ol.steps li::marker { font-weight: 600; }
+  pre { margin: 10px 0 0; padding: 14px 16px; background: var(--raised); border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; font: 0.88rem/1.5 ui-monospace, "SF Mono", Menlo, monospace; }
+  code { font: 0.9em ui-monospace, "SF Mono", Menlo, monospace; }
+
+  .terms { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 28px 40px; margin-top: 32px; }
+  .terms p { margin-top: 6px; color: var(--quiet); }
+
+  footer { border-top: 1px solid var(--line); padding: 28px 0 44px; font-size: 0.9rem; color: var(--quiet); }
+  footer .lanes { margin: 0 0 24px; }
+  footer a { display: inline-block; padding: 12px 0; }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <a class="name" href="#top"><img src="icon.png" width="32" height="32" alt="">Stems</a>
+    <nav aria-label="Sections">
+      <ul>
+        <li><a href="#does">What it does</a></li>
+        <li><a href="#times">Models and times</a></li>
+        <li><a href="#build">Build it</a></li>
+        <li><a href="#license">License</a></li>
+        <li><a href="https://github.com/brandonfro/stems">GitHub</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <div class="wrap hero">
+    <h1>Split a song into stems on your Mac.</h1>
+    <p class="lead">Open an audio file, or record what the Mac is playing. Stems separates it into 4, 6 or 12 tracks that you can play, solo, clean up, drag into Logic or write out as MIDI. It works offline, on Apple silicon.</p>
+    <div class="actions">
+      <a class="button main" href="#build">Build it from source</a>
+      <a class="button other" href="https://github.com/brandonfro/stems">Read the code on GitHub</a>
+    </div>
+    <div class="lanes" aria-hidden="true">
+      <i style="--c: var(--drums); --w: 100%"></i><i style="--c: var(--bass); --w: 100%"></i><i style="--c: var(--vocals); --w: 100%"></i>
+    </div>
+    <figure>
+      <img class="shot" src="mixer.png" width="1600" height="1231" fetchpriority="high" alt="The Stems window: a song split into 12 stems, each on its own track with mute, solo and a fader, and a loop set above them.">
+      <figcaption>A song split into 12 stems. Every track has mute, solo, a fader in decibels and a button that writes its notes as MIDI.</figcaption>
+    </figure>
+  </div>
+
+  <section id="does">
+    <div class="wrap">
+      <h2>What it does</h2>
+      <p class="intro">A split opens as tracks, the way a session does in Logic. From there each stem is a file you can use.</p>
+
+      <div class="pair">
+        <div class="words">
+          <h3>Choose how many stems, and how smooth</h3>
+          <p>Demucs gives 4 or 6 stems in seconds. DeFormer gives 12 instrument families and takes minutes. A slider sets how much the pieces of the song overlap: more overlap means smoother joins and a longer wait, and the app says how long before you start.</p>
+        </div>
+        <figure><img class="shot" src="options.png" width="1600" height="924" loading="lazy" alt="The card shown before a split: a slider from quick to smooth, the model's name above it and the time it will take below."></figure>
+      </div>
+
+      <div class="pair flip">
+        <div class="words">
+          <h3>Clean up what leaked through</h3>
+          <p>EasyAudio is built in, with its ten presets and 177 of its controls. The cleaned copy sits beside the original, which is kept. Switch between Cleaned, Original and Removed to hear what was taken out.</p>
+        </div>
+        <figure><img class="shot" src="cleanup.png" width="1600" height="1231" loading="lazy" alt="The Clean Up panel beside four cleaned tracks, with a preset picker and a switch between Cleaned, Original and Removed."></figure>
+      </div>
+
+      <dl class="more">
+        <div><dt>A track's notes as MIDI</dt><dd>The keys button on a track writes what that stem plays as a <code>.mid</code> file, with MuScriptor. The tempo comes from the whole song, so every stem's MIDI lines up with the audio.</dd></div>
+        <div><dt>Record what the Mac is playing</dt><dd>A Core Audio tap records the system mix to a 24-bit WAV. No driver is installed, and macOS asks for permission once.</dd></div>
+        <div><dt>Loop, zoom and mix</dt><dd>Drag above the times to set a loop. Mute, solo and faders work during playback, and the mix is saved with the project.</dd></div>
+        <div><dt>Out to Logic, a bounce or a folder</dt><dd>Export every stem to its own track in Logic Pro, bounce a mix to WAV or MP3, or drag a track's name to Finder to copy its file.</dd></div>
+        <div><dt>Projects as single files</dt><dd>Save a split as a <code>.stem</code> file with its stems, mix and loop, and open it on another Mac that has Stems.</dd></div>
+        <div><dt>The <code>stems</code> command</dt><dd>Everything the window does also works from Terminal or a script: <code>stems split song.wav --stems 12</code>.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section id="times">
+    <div class="wrap">
+      <h2>Models and times</h2>
+      <p class="intro">How long each option takes for one minute of audio, on two Macs.</p>
+      <div class="scroll" tabindex="0" role="region" aria-label="Time each option takes">
+        <table>
+          <thead><tr><th scope="col">Option</th><th scope="col">Model</th><th scope="col">M3, 16 GB</th><th scope="col">M2 Max, 64 GB</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">4 stems</th><td>Demucs <code>htdemucs</code></td><td class="time">about 6 seconds</td><td class="time">2.6 seconds</td></tr>
+            <tr><th scope="row">6 stems</th><td>Demucs <code>htdemucs_6s</code></td><td class="time">about 6 seconds</td><td class="time">2.8 seconds</td></tr>
+            <tr><th scope="row">12 stems</th><td>DeFormer-S, 10% overlap</td><td class="time">about 12 minutes</td><td class="time">1 minute 58</td></tr>
+            <tr><th scope="row">12 stems, best</th><td>DeFormer-M, 50% overlap</td><td class="time">about 43 minutes (estimated)</td><td class="time">9 minutes 49</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">The M2 Max figures are medians of three splits of a 3:21 song, start to finish. The M3's 12-stem figure is from one run that was stopped near its end, with memory short. DeFormer's released code needs far more memory than a Mac has, so Stems runs the same weights one stem and a few frequency rows at a time.</p>
+    </div>
+  </section>
+
+  <section id="build">
+    <div class="wrap">
+      <h2>Build it</h2>
+      <p class="intro">Stems comes as source, with no app to download. The models belong to their makers, who allow non-commercial use only, so each person fetches them for themselves. One script does that.</p>
+      <p class="intro">You need a Mac with Apple silicon, macOS 27, Xcode, <a href="https://docs.astral.sh/uv/">uv</a> and <a href="https://github.com/yonaskolb/XcodeGen">XcodeGen</a>.</p>
+      <ol class="steps">
+        <li>Get the source.
+          <pre tabindex="0"><code>git clone https://github.com/brandonfro/stems.git
+cd stems</code></pre></li>
+        <li>For MIDI, accept MuScriptor's license at <a href="https://huggingface.co/MuScriptor/muscriptor-medium">huggingface.co/MuScriptor/muscriptor-medium</a> and sign in. Leave this step out and everything else still works.
+          <pre tabindex="0"><code>uvx hf auth login</code></pre></li>
+        <li>Gather the cleaner, the engine and the models. This downloads a few gigabytes.
+          <pre tabindex="0"><code>./prepare.sh</code></pre></li>
+        <li>Put your own development team in <code>app/project.yml</code>, then build.
+          <pre tabindex="0"><code>cd app
+xcodegen generate
+xcodebuild -project Stems.xcodeproj -scheme Stems \
+  -configuration Release -allowProvisioningUpdates build</code></pre></li>
+      </ol>
+    </div>
+  </section>
+
+  <section id="license">
+    <div class="wrap">
+      <h2>License</h2>
+      <p class="intro">Stems is for non-commercial use, because two of its models are.</p>
+      <div class="terms">
+        <div><h3>Stems' own code</h3><p>AGPL-3.0, with permission to run it with the models below. If you pass on a changed copy, pass on its source.</p></div>
+        <div><h3>DeFormer and MuScriptor</h3><p>Their weights, and DeFormer's code, are CC BY-NC 4.0, from Meta and from Kyutai and Mirelo. MuScriptor also asks that you hold the rights to the music you transcribe.</p></div>
+        <div><h3>Demucs, EasyAudio and JUCE</h3><p>Demucs is MIT. EasyAudio, and JUCE which it is made with, are AGPL-3.0.</p></div>
+      </div>
+      <p class="note">The full terms are in the <a href="https://github.com/brandonfro/stems#license">README</a>.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="lanes" aria-hidden="true">
+      <i style="--c: var(--drums); --w: 100%"></i><i style="--c: var(--bass); --w: 100%"></i><i style="--c: var(--vocals); --w: 100%"></i>
+    </div>
+    <p>Stems is free software for non-commercial use. <a href="https://github.com/brandonfro/stems">Source on GitHub</a></p>
+  </div>
+</footer>
+</body>
+</html>

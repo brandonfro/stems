@@ -63,6 +63,9 @@ import UniformTypeIdentifiers
     var cleansUp = UserDefaults.standard.bool(forKey: "cleanUp") {
         didSet { UserDefaults.standard.set(cleansUp, forKey: "cleanUp") }
     }
+    /// The stem whose notes are being written as MIDI, and how far along that is. One at a time: each needs the whole model.
+    private(set) var writingMIDI: (stem: String, progress: Double)?
+    @ObservationIgnored private var midiProcess: Process?
     private(set) var isBouncing = false
     private(set) var isSaving = false
     /// Finished splits kept in the library, newest first.
@@ -113,6 +116,7 @@ import UniformTypeIdentifiers
                 if let process = self?.process, process.isRunning { process.terminate() }
                 self?.setup.stop()
                 self?.cleaning?.cancel()
+                self?.cancelMIDI()
             }
         }
         // Files can be moved, renamed or put in the Trash in Finder meanwhile.
@@ -547,7 +551,7 @@ import UniformTypeIdentifiers
                     status = "Splitting"
                     progress = Double(done) / Double(of)
                     secondsLeft = seconds / Double(done) * Double(of - done)
-                case .done, .error: break
+                case .done, .midi, .error: break
                 }
             }
             guard phase == .splitting else { return }      // cancelled
@@ -662,6 +666,43 @@ import UniformTypeIdentifiers
             NSWorkspace.shared.activateFileViewerSelecting([file])
             notice = "Logic Pro isn't on this Mac. On a Mac that has it, open \(file.lastPathComponent) with File, Import, Final Cut Pro XML."
         }
+    }
+
+    /// Asks where to, then writes the notes played in one stem as a MIDI file.
+    func exportMIDI(_ stem: Stem) {
+        guard phase == .done, writingMIDI == nil, let project = current else { return }
+        problem = nil; notice = nil
+        guard Work.hasMIDI else { problem = Work.noMIDI; return }
+        let panel = NSSavePanel()
+        panel.title = "Export to MIDI"; panel.prompt = "Export"
+        panel.message = "The notes played in \(stem.title), at the song's tempo."
+        panel.allowedContentTypes = [.midi]
+        panel.nameFieldStringValue = "\(title) - \(stem.title)".replacingOccurrences(of: "/", with: "-") + ".mid"
+        guard panel.runModal() == .OK, let file = panel.url else { return }
+        Task { await exportMIDI(stem, in: project, to: file) }
+    }
+
+    func exportMIDI(_ stem: Stem, in project: Project, to file: URL) async {
+        guard writingMIDI == nil else { return }
+        let process = Process()
+        midiProcess = process
+        writingMIDI = (stem.name, 0); notice = "Writing \(stem.title) as MIDI"
+        defer { writingMIDI = nil; midiProcess = nil }
+        do {
+            try await Work.midi(stem, in: project, to: file, process: process) { done in
+                Task { @MainActor in if self.writingMIDI?.stem == stem.name { self.writingMIDI?.progress = done } }
+            }
+            notice = "Exported \(file.lastPathComponent) to \(file.deletingLastPathComponent().lastPathComponent)."
+        } catch {
+            notice = nil
+            if midiProcess != nil { problem = error.localizedDescription }      // not when it was stopped
+        }
+    }
+
+    func cancelMIDI() {
+        guard let process = midiProcess else { return }
+        midiProcess = nil
+        if process.isRunning { process.terminate() }
     }
 
     func showInFinder() {

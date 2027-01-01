@@ -63,6 +63,7 @@ enum CLI {
       stems bounce PROJECT FILE      Mix what can be heard into a .wav or .mp3. --stems A,B mixes those instead.
       stems export PROJECT FOLDER    Copy the stems into a new folder there. --stems A,B copies only those.
       stems logic PROJECT FILE       Write a .fcpxml for Logic Pro. --open opens it there.
+      stems midi PROJECT STEM FILE   Write the notes played in one stem as a .mid file, at the song's tempo.
 
     Setting up
       stems models                   The engine and the models, and which are here.
@@ -104,6 +105,7 @@ enum CLI {
         case "bounce": try await bounce(Arguments(rest, values: ["stems"], flags: ["force"]))
         case "export": try await export(Arguments(rest, values: ["stems"]))
         case "logic": try await logic(Arguments(rest, flags: ["force", "open"]))
+        case "midi": try await midi(Arguments(rest, flags: ["force"]))
         case "models": try models(Arguments(rest, flags: ["json"]))
         case "download": try await download(Arguments(rest).words)
         case "install": try install(Arguments(rest).words.first)
@@ -454,6 +456,22 @@ enum CLI {
         guard words.has("open") else { return }
         guard let app else { throw Work.Failure("Logic Pro isn't on this Mac.") }
         _ = try await NSWorkspace.shared.open([file], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    private static func midi(_ words: Arguments) async throws {
+        guard words.words.count == 3 else { throw Usage(message: "Name a project, one of its stems and a .mid file.") }
+        let project = try find(words.words[0]), file = url(words.words[2])
+        guard ["mid", "midi"].contains(file.pathExtension.lowercased()) else { throw Usage(message: "MIDI is a .mid file.") }
+        let names = try stems(words.words[1], in: project)
+        guard names.count == 1, let stem = project.stems.first(where: { names.contains($0.name) }) else { throw Usage(message: "Name one stem. Each gets a file of its own.") }
+        guard Work.hasMIDI else { throw Work.Failure(Work.noMIDI) }
+        try makeWay(file, words)
+        let process = Process(), stop = onStop { process.terminate() }
+        defer { stop.forEach { $0.cancel() }; clearLine() }
+        bar("Writing MIDI", 0)
+        try await Work.midi(stem, in: project, to: file, process: process) { done in Task { @MainActor in bar("Writing MIDI", done) } }
+        clearLine()
+        print(file.path)
     }
 
     // MARK: setting up

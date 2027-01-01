@@ -32,7 +32,7 @@ if [ "$(cat "$bundled/python.from" 2>/dev/null)" != "$packages" ]; then
     uv pip install --quiet --break-system-packages --python "$python/bin/python3.12" -r engine/requirements.txt
     # Commands the packages bring along. Nothing here uses them, and they have this folder's path written in them.
     find "$python/bin" -type f ! -name 'python3*' -delete
-    find -L "$python/bin" -type l -delete        # and the links to them, which would break the app's signature
+    find "$python/bin" -type l ! -exec test -e {} \; -delete      # and the links to them, which would break the app's signature
     sed -i '' "s|$work/python/[^/' ]*|/python|g; s|$python|/python|g" "$python"/lib/python3.12/_sysconfigdata_*.py
     # Compiled now, since nothing can be written inside the app later.
     "$python/bin/python3.12" -m compileall -q -j 0 --invalidation-mode unchecked-hash "$python/lib/python3.12" > /dev/null 2>&1 || true
@@ -58,5 +58,27 @@ if not (here / file).exists():
 PY
 done
 
-echo "$cleaner $packages" > "$bundled/stamp"
+# MuScriptor, which writes a track's notes as MIDI. Its beat tracker's checkpoint is open to all. Its own weights are only
+# given to a Hugging Face account that has accepted their license, so without one the app is built without MIDI export.
+"$python/bin/python3.12" -B - "$bundled/engine/models/muscriptor" <<'PY'
+import shutil, sys
+from pathlib import Path
+from huggingface_hub import hf_hub_download
+here = Path(sys.argv[1])
+here.mkdir(parents=True, exist_ok=True)
+try:
+    for repo, file in [("MuScriptor/assets", "beat_this-final0.ckpt"), ("MuScriptor/muscriptor-medium", "config.json"),
+                       ("MuScriptor/muscriptor-medium", "model.safetensors")]:
+        if not (here / file).exists():
+            hf_hub_download(repo_id=repo, filename=file, local_dir=here)
+except Exception as e:
+    print(f"""MuScriptor's model wasn't downloaded ({type(e).__name__}), so this build has no MIDI export. To add it:
+  1. Accept the license at https://huggingface.co/MuScriptor/muscriptor-medium (free, granted at once).
+  2. Run: uvx hf auth login
+  3. Run ./prepare.sh again.""", file=sys.stderr)
+finally:
+    shutil.rmtree(here / ".cache", ignore_errors=True)      # the downloader's notes, of no use inside the app
+PY
+
+echo "$cleaner $packages $(ls "$bundled/engine/models/muscriptor" | tr '\n' ' ')" > "$bundled/stamp"
 du -sh "$bundled" | cut -f1

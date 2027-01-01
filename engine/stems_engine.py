@@ -5,6 +5,7 @@
     stems_engine.py split --option deformer_m --overlap 0.5 --input song.wav --out stems/ --models ~/Library/.../models
     stems_engine.py fetch --model deformer_s --models ~/Library/.../models
     stems_engine.py bounce --track drums.wav 0.8 --track bass.wav 1 --out mix.mp3
+    stems_engine.py midi --input bass.wav --stem bass --tempo-from drums.wav bass.wav --out bass.mid --models ~/Library/.../models
 
 Every option cuts the song into windows, separates each one, and joins them with a weighted overlap-add, so
 progress and the time left are known after the first window.
@@ -443,6 +444,77 @@ def bounce(tracks: list[tuple[str, float]], out: Path) -> None:
         part.unlink(missing_ok=True)
 
 
+# What MuScriptor may write for a stem whose instrument is known, so leakage from the other stems doesn't come out as
+# notes on instruments of its own. Its names, from muscriptor.tokenizer.mt3. Stems that can hold anything are left open.
+INSTRUMENTS = {
+    "drums": ["drums"], "bass": ["acoustic_bass", "electric_bass"], "vocals": ["voice"],
+    "piano": ["acoustic_piano", "electric_piano"], "ac_guitar": ["acoustic_guitar"],
+    "e_guitar": ["clean_electric_guitar", "distorted_electric_guitar"],
+    "guitar": ["acoustic_guitar", "clean_electric_guitar", "distorted_electric_guitar"],
+}
+MUSCRIPTOR = "muscriptor"                       # under --models: model.safetensors, config.json and the beat tracker's checkpoint
+BEATS = "beat_this-final0.ckpt"
+
+
+def midi(source: Path, out: Path, models: Path, stem: str | None, tempo_from: list[Path], device: str | None) -> None:
+    """Writes the notes played in one stem as a MIDI file, with MuScriptor (https://github.com/muscriptor/muscriptor, weights
+    CC BY-NC 4.0).
+
+    The tempo and bar lines come from `tempo_from` mixed together, which is the whole song when it is every stem, so the MIDI
+    files of one song's stems line up with each other and with the audio.
+    """
+    folder = models / MUSCRIPTOR
+    if not (folder / "model.safetensors").exists():
+        raise SystemExit(f"MuScriptor's model isn't at {folder}")
+    import numpy as np
+    import soundfile as sf
+    import torch
+    from muscriptor import TranscriptionModel
+    from muscriptor.events import NoteStartEvent, ProgressEvent
+    from muscriptor.utils.beats import BeatDetectionError, detect_grid
+
+    started = time.time()
+    say("loading")
+    model = TranscriptionModel.load_model(folder / "model.safetensors", device=device)
+
+    grid = None
+    if (folder / BEATS).exists():
+        mix, rate = None, 0
+        for file in tempo_from or [source]:
+            data, rate = sf.read(str(file), dtype="float32", always_2d=True)
+            data = data.mean(axis=1)
+            if mix is None:
+                mix = data
+            else:
+                n = max(len(mix), len(data))
+                mix = np.pad(mix, (0, n - len(mix))) + np.pad(data, (0, n - len(data)))
+        try:
+            grid = detect_grid(torch.from_numpy(mix)[None], rate, checkpoint=str(folder / BEATS))
+        except BeatDetectionError as e:     # no beat to follow: the notes are still right, at a tempo that means nothing
+            print(f"without a tempo: {e}", file=sys.stderr)
+
+    began, events = time.time(), []
+    for event in model.transcribe(str(source), instruments=INSTRUMENTS.get(stem or "")):
+        if isinstance(event, ProgressEvent):
+            if event.completed == 0:
+                say("start", windows=event.total)
+            else:
+                say("window", done=event.completed, of=event.total, seconds=time.time() - began)
+        events.append(event)
+    onsets = [e.start_time for e in events if isinstance(e, NoteStartEvent)]
+    if not onsets:
+        raise SystemExit("No notes were found in it.")
+    if grid is not None:
+        grid = grid.with_onset_delay(onsets)
+    part = out.with_name(f".{out.name}.part")
+    try:
+        part.write_bytes(model.events_to_midi_bytes(iter(events), beat_grid=grid))
+        part.replace(out)
+    finally:
+        part.unlink(missing_ok=True)
+    say("midi", path=str(out), notes=len(onsets), bpm=round(grid.bpm, 2) if grid is not None else None, seconds=time.time() - started)
+
+
 def main() -> None:
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="command", required=True)
@@ -461,7 +533,26 @@ def main() -> None:
     b = sub.add_parser("bounce")
     b.add_argument("--track", required=True, action="append", nargs=2, metavar=("FILE", "LEVEL"))
     b.add_argument("--out", required=True, type=Path)
+    m = sub.add_parser("midi")
+    m.add_argument("--input", required=True, type=Path)
+    m.add_argument("--out", required=True, type=Path)
+    m.add_argument("--models", required=True, type=Path)
+    m.add_argument("--stem", help="the stem's name, when it says which instrument to expect")
+    m.add_argument("--tempo-from", nargs="*", type=Path, default=[], help="audio to take the tempo from, mixed together")
+    m.add_argument("--device", default=None)
     args = p.parse_args()
+    if args.command == "midi":
+        try:
+            midi(args.input, args.out, args.models, args.stem, args.tempo_from, args.device)
+        except SystemExit as e:
+            say("error", message=str(e))
+            sys.exit(1)
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            say("error", message=f"{type(e).__name__}: {e}")
+            sys.exit(1)
+        return
     if args.command == "fetch":
         checkpoint(args.model, args.models)
         return

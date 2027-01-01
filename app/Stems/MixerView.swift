@@ -10,7 +10,7 @@ struct MixerView: View {
     /// The track last clicked, where a Shift-click starts from.
     @State private var anchor: String?
 
-    private static let headerWidth: CGFloat = 248
+    private static let headerWidth: CGFloat = 280
     private static let colors: [Color] = [.blue, .green, .orange, .purple, .red, .teal, .yellow, .pink, .indigo, .mint, .cyan, .brown]
 
     var body: some View {
@@ -22,7 +22,7 @@ struct MixerView: View {
                 HStack(alignment: .top, spacing: 0) {
                     VStack(spacing: 0) {
                         ForEach(shown) { stem in 
-                            TrackHeader(player: player, stem: stem, selected: model.selected.contains(stem.name))
+                            TrackHeader(model: model, player: player, stem: stem, selected: model.selected.contains(stem.name))
                                 .frame(height: model.trackHeight)
                                 .onTapGesture { select(stem, in: shown) }
                                 .accessibilityAction(named: "Select") { model.selected.formSymmetricDifference([stem.name]) }
@@ -128,6 +128,7 @@ struct Transport: View {
 
 /// A track's name and its controls. Click to select it, or drag the name out to copy the stem's file.
 struct TrackHeader: View {
+    let model: AppModel
     let player: StemPlayer
     let stem: Stem
     let selected: Bool
@@ -157,12 +158,33 @@ struct TrackHeader: View {
                 .toggleStyle(TrackSwitch(fill: .blue, letter: .white)).help("Mute").accessibilityLabel("Mute \(stem.title)")
             Toggle("S", isOn: Binding(get: { player.soloed.contains(stem.name) }, set: { _ in player.toggleSolo(stem.name) }))
                 .toggleStyle(TrackSwitch(fill: .yellow, letter: .black)).help("Solo").accessibilityLabel("Solo \(stem.title)")
+            midi
         }
         .padding(.leading, 20).padding(.trailing, 12)
         .frame(maxHeight: .infinity)
         .background { if selected { RoundedRectangle(cornerRadius: 8).fill(.tint.opacity(0.22)).padding(.leading, 10).padding(.trailing, 4).padding(.vertical, 2) } }
         .contentShape(.rect)
         .accessibilityElement(children: .contain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+extension TrackHeader {
+    /// Writes the track's notes as a MIDI file. While it does, it shows how far along it is, and a click stops it.
+    @ViewBuilder fileprivate var midi: some View {
+        let writing = model.writingMIDI, mine = writing?.stem == stem.name
+        Button { if mine { model.cancelMIDI() } else { model.exportMIDI(stem) } } label: {
+            Group {
+                if mine, let done = writing?.progress {
+                    if done > 0 { ProgressView(value: done).progressViewStyle(.circular) } else { ProgressView() }
+                } else {
+                    Image(systemName: "pianokeys").font(.callout)
+                }
+            }
+            .controlSize(.small).foregroundStyle(.secondary)
+            .frame(width: 26, height: 26).background(.quaternary, in: .rect(cornerRadius: 7)).contentShape(.rect)
+        }
+        .buttonStyle(.plain).disabled(writing != nil && !mine)
+        .help(mine ? "Stop Writing MIDI" : "Export to MIDI").accessibilityLabel(mine ? "Stop writing \(stem.title) as MIDI" : "Export \(stem.title) to MIDI")
     }
 }
 

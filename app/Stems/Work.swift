@@ -128,6 +128,40 @@ nonisolated enum Work {
         try LogicSession.xml(name: title, tracks: stems.map { ($0.title, $0.heard, mix.volume($0.name)) }).write(to: file, atomically: true, encoding: .utf8)
     }
 
+    // MARK: MIDI
+
+    /// MuScriptor's model. Its makers give it only to someone who has accepted its license, so it is inside the app only when
+    /// whoever built the app had (see prepare.sh).
+    static var hasMIDI: Bool { FileManager.default.fileExists(atPath: Engine.models.appending(path: "muscriptor/model.safetensors").path) }
+    static let noMIDI = "This copy of Stems was built without MuScriptor's model, which writes the MIDI. The README says how to add it, under MIDI."
+
+    /// Writes the notes played in a stem as a MIDI file, with the tempo and bar lines of the whole song. The notes are kept in
+    /// the project's `midi` folder, so asking again takes no time unless the stem has been cleaned up differently since.
+    /// To stop it, terminate `process`.
+    static func midi(_ stem: Stem, in project: Project, to file: URL, process: Process = Process(), update: @escaping @Sendable (Double) -> Void) async throws {
+        let files = FileManager.default
+        let kept = project.folder.appending(path: "midi").appending(path: stem.name + ".mid")
+        func changed(_ url: URL) -> Date? { (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate }
+        if let made = changed(kept), let heard = changed(stem.heard), made >= heard {} else {
+            guard hasMIDI, Engine.isSetUp else { throw Failure(noMIDI) }
+            let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .idleSystemSleepDisabled], reason: "Writing MIDI")
+            defer { ProcessInfo.processInfo.endActivity(awake) }
+            try files.createDirectory(at: kept.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let problems = Lines()
+            let words = [Engine.script.path, "midi", "--input", stem.heard.path, "--stem", stem.name, "--out", kept.path, "--models", Engine.models.path, "--tempo-from"]
+            let status = await Engine.run(Engine.python, words + project.stems.map(\.url.path), process: process) { line in
+                switch Engine.parse(line) {
+                case .window(let done, let of, _): update(Double(done) / Double(max(of, 1)))
+                case .error(let message): problems.add(message)
+                default: break
+                }
+            }
+            guard status == 0 else { throw Failure("\(stem.title) couldn't be written as MIDI. " + (problems.all.last ?? "Details are in \(Engine.log.path).")) }
+        }
+        if files.fileExists(atPath: file.path) { try files.removeItem(at: file) }
+        try files.copyItem(at: kept, to: file)
+    }
+
     // MARK: the library
 
     /// Puts a project in the Trash, and its song's folder once that holds nothing.

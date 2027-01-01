@@ -70,6 +70,26 @@ lower is better:
 
 So it helps vocals most, and a strong preset on drums does harm. One song is little to go on: trust your ears over the table.
 
+## MIDI
+
+The keys button on a track writes the notes played in that stem as a `.mid` file, with
+[MuScriptor](https://github.com/muscriptor/muscriptor) (its medium model). Drums, bass, vocals, piano and guitars come out as
+that instrument alone, so leakage from the other stems doesn't turn into notes. Other stems keep whatever instruments
+MuScriptor hears. The tempo and bar lines are taken from the whole song, so the MIDI of every stem lines up with the others and
+with the audio. The notes are kept in the project's `midi` folder, and a second export of the same stem takes no time. A click
+on the button while it works stops it.
+
+MuScriptor's makers give its model only to a Hugging Face account that has accepted its license, so `prepare.sh` can't fetch it
+for you unasked. Once, before building:
+
+1. Accept the license at [huggingface.co/MuScriptor/muscriptor-medium](https://huggingface.co/MuScriptor/muscriptor-medium).
+   It is free and granted at once. It is CC BY-NC 4.0, and adds that you must hold the rights to the music you transcribe.
+2. `uvx hf auth login`
+3. `./prepare.sh`, then build.
+
+A build made without it works as before, and the button says what is missing. Sheet music is left out: MuScriptor makes it with
+MuseScore, which would have to be installed separately.
+
 ## The `stems` command
 
 Everything the window does, from Terminal or a script. It is the app's own program started without a window
@@ -86,6 +106,7 @@ stems mix "my song" --mute bass --volume drums=80 --loop 0:08-0:14
 stems clean "my song" --stems vocals --preset "Stem Cleanup" --set mix=0.5
 stems play "my song"
 stems bounce "my song" mix.mp3 --stems drums,bass
+stems midi "my song" bass bassline.mid
 stems save "my song" ~/Desktop/song.stem
 ```
 
@@ -109,7 +130,7 @@ usually just opens.
 
 ## How it works
 
-- **Engine.** A Python 3.12 with PyTorch, Demucs and DeFormer, and the models, all in the app's `Resources/engine`. `prepare.sh`
+- **Engine.** A Python 3.12 with PyTorch, Demucs, DeFormer and MuScriptor, and the models, all in the app's `Resources/engine`. `prepare.sh`
   puts them together and checks the models against their published SHA-256. What earlier versions downloaded to
   `~/Library/Application Support/Stems` is no longer used, except `models/neural`.
 - **DeFormer on a Mac.** The released forward pass holds all 12 stems in memory at once: about 17 GB in half precision
@@ -157,8 +178,31 @@ usually just opens.
 
 ## License
 
-DeFormer's code and checkpoints are CC BY-NC 4.0 (Meta), so this app is for non-commercial use. Demucs is MIT.
+Stems is for non-commercial use, because two of its models are.
 
-EasyAudio and JUCE, which it is made with, are AGPL-3.0 (`cleaner/EasyAudio/LICENSE`). That asks nothing of an app you keep to
-yourself. Give a copy to someone else and they are entitled to the source of the cleaner, and it needs another look at how the
-AGPL sits with DeFormer's non-commercial license.
+**Stems' own code** (the app, the engine, the program around the cleaner and the scripts) is copyright 2026-2027 Brandon Froehlich
+and licensed under the GNU Affero General Public License, version 3 (`LICENSE`). Pass on a changed copy and you pass on its
+source.
+
+As an additional permission under section 7 of that license, you may run Stems' own code with, and distribute it alongside,
+DeFormer, MuScriptor and their model weights, which have licenses of their own that the AGPL would otherwise not sit with.
+This permission covers Stems' own code only. It can't add to what those licenses allow, and it doesn't extend to EasyAudio or
+JUCE.
+
+**What Stems is built on:**
+
+| Part | From | License |
+|---|---|---|
+| DeFormer, code and weights | Meta | CC BY-NC 4.0 |
+| MuScriptor, weights | Kyutai and Mirelo | CC BY-NC 4.0, and you must hold the rights to the music you transcribe |
+| MuScriptor, code | Kyutai and Mirelo | MIT |
+| Demucs, code and weights | Meta | MIT |
+| beat_this, code and checkpoint | JKU Linz | MIT |
+| EasyAudio (`cleaner/EasyAudio`, unchanged) and JUCE | lichess12345, Raw Material Software | AGPL-3.0 |
+
+`lean_deformer` and `neural_layers` in `engine/stems_engine.py` run DeFormer's own forward pass in pieces. Treat them as adapted
+from DeFormer, so CC BY-NC 4.0 applies to them as well.
+
+None of the models are in this repository. `prepare.sh` fetches each from its maker, so each person gets them under the maker's
+terms. There is no built app to download for the same reason: a copy of the app carries the models and the cleaner with it, and
+whoever passes one on takes on all of the licenses above at once, including the source of the cleaner.

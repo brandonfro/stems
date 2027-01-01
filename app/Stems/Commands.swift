@@ -105,6 +105,8 @@ struct MixCommands: View {
                     Divider()
                     Button("Louder") { player.setVolume(player.volume(stem.name) + 0.1, for: stem.name) }.disabled(player.volume(stem.name) >= 1)
                     Button("Quieter") { player.setVolume(player.volume(stem.name) - 0.1, for: stem.name) }.disabled(player.volume(stem.name) <= 0)
+                    Divider()
+                    Button("Export to MIDI…") { model.exportMIDI(stem) }.disabled(model.writingMIDI != nil)
                 }
             }
             Divider()
