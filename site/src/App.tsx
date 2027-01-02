@@ -91,7 +91,7 @@ export function App() {
 			<header className="sheet hero">
 				<img className="icon" src="icon.png" width={512} height={512} alt="" />
 				<h1>Stems</h1>
-				<p className="line">Split any song into its instruments. <span>It all runs on your Mac.</span></p>
+				<p className="line">Split any song into its instruments. <span>Right on your Mac, even offline.</span></p>
 				<div className="actions">
 					<Button variant="prominent" size="large" render={<a href="#install" />}>Install with Homebrew</Button>
 					<Button size="large" render={<a href={GITHUB} />}>Read the code on GitHub</Button>
