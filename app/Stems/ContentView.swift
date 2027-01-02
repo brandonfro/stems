@@ -49,7 +49,9 @@ struct ContentView: View {
     private var subtitle: String {
         switch model.phase {
         case .empty, .recording: ""
-        case .done: (model.current?.made.map { $0.summary + ", " } ?? "") + "\(model.stems.count) stems, \(AppModel.clock(model.duration))"
+        case .done:
+            (model.current?.made.map { $0.summary + ", " } ?? "") + "\(model.stems.count) stems, \(AppModel.clock(model.duration))"
+                + (model.current?.music.map { $0.summary.isEmpty ? "" : ", " + $0.summary } ?? "")
         default: AppModel.clock(model.duration)
         }
     }

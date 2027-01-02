@@ -456,6 +456,140 @@ MUSCRIPTOR = "muscriptor"                       # under --models: model.safetens
 BEATS = "beat_this-final0.ckpt"
 
 
+# MARK: tempo and key
+
+NOTES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
+# Krumhansl and Kessler's profiles: how well each of the twelve notes fits a major and a minor key on C.
+MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88]
+MINOR = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17]
+UNPITCHED = {"drums", "sfx"}      # stems that say nothing about the key
+# A song holds its tempo when every 20 seconds of it is within this share of the whole song's.
+STEADY = 0.012
+
+
+def _frames(x, size: int, hop: int):
+    import numpy as np
+    n = 1 + (len(x) - size) // hop
+    return x[np.arange(size)[None, :] + hop * np.arange(n)[:, None]]
+
+
+def onset_envelope(x, rate: int, size: int = 1024, hop: int = 128):
+    """How much new sound starts in each frame: the rise in loudness across frequencies. Comes with its frames per second."""
+    import numpy as np
+    rise = np.zeros(0)
+    for start in range(0, len(x) - size, hop * 4096):      # in pieces, to keep a long song's spectrum out of memory
+        piece = x[start:start + hop * 4096 + size]
+        spectrum = np.abs(np.fft.rfft(_frames(piece, size, hop) * np.hanning(size), axis=1))
+        rise = np.concatenate([rise, np.maximum(np.diff(np.log1p(100 * spectrum), axis=0), 0).sum(axis=1)])
+    return rise - rise.mean(), rate / hop
+
+
+def _strength(envelope, fps: float, bpms):
+    """How strongly the onsets repeat at each tempo: the envelope's spectrum at the beat, its half and its quarter."""
+    import numpy as np
+    t = np.arange(len(envelope)) / fps
+    total = np.zeros(len(bpms))
+    for h in (1, 2, 4):
+        for start in range(0, len(bpms), 64):
+            f = h * np.asarray(bpms[start:start + 64]) / 60.0
+            total[start:start + 64] += np.abs(np.exp(-2j * np.pi * f[:, None] * t[None, :]) @ envelope)
+    return total
+
+
+def refine_tempo(envelope, fps: float, about: float) -> float:
+    """The tempo near `about` at which the onsets repeat most strongly. A beat tracker places each beat on a grid of 50 a
+    second; this reads every onset in the song at once, and on a drum machine comes within 0.01 BPM."""
+    import numpy as np
+    coarse = np.arange(about * 0.96, about * 1.04, 0.01)
+    best = coarse[_strength(envelope, fps, coarse).argmax()]
+    fine = np.arange(best - 0.02, best + 0.02, 0.0005)
+    return float(fine[_strength(envelope, fps, fine).argmax()])
+
+
+def local_tempos(envelope, fps: float, about: float, seconds: float = 20.0) -> list[float]:
+    """The tempo of each stretch of the song, to see whether it holds still."""
+    import numpy as np
+    size, found = int(seconds * fps), []
+    grid = np.arange(about * 0.94, about * 1.06, 0.05)
+    for start in range(0, len(envelope) - size + 1, size // 2):
+        part = envelope[start:start + size]
+        if part.max() > 0.05 * envelope.max():      # not a silent stretch
+            found.append(float(grid[_strength(part - part.mean(), fps, grid).argmax()]))
+    return found
+
+
+def pitch_classes(x, rate: int, size: int = 16384, hop: int = 8192):
+    """How much of each of the twelve notes is in the sound, whatever it is tuned to."""
+    import numpy as np
+    freqs = np.fft.rfftfreq(size, 1 / rate)
+    keep = (freqs >= 55.0) & (freqs <= 2000.0)
+    spectrum = np.zeros(int(keep.sum()))
+    for start in range(0, len(x) - size, hop * 256):
+        spectrum += (np.abs(np.fft.rfft(_frames(x[start:start + hop * 256 + size], size, hop) * np.hanning(size), axis=1)) ** 2)[:, keep].sum(axis=0)
+    pitch = 12 * np.log2(freqs[keep] / 440.0) + 69
+    best, out = -1.0, np.zeros(12)
+    for cents in range(-50, 50, 5):        # the tuning that puts the most of the sound on the notes
+        shifted = pitch - cents / 100
+        near = np.abs(shifted - np.round(shifted)) < 0.25
+        bins = np.bincount(np.round(shifted[near]).astype(int) % 12, weights=spectrum[near], minlength=12)
+        if bins.sum() > best:
+            best, out = bins.sum(), bins
+    return out
+
+
+def key_of(classes) -> tuple[str, str, float]:
+    """The key whose profile the notes fit best, the runner-up, and how far ahead the winner is."""
+    import numpy as np
+    scores = sorted(((float(np.corrcoef(np.roll(profile, tonic), classes)[0, 1]), f"{NOTES[tonic]} {mode}")
+                     for tonic in range(12) for mode, profile in (("major", MAJOR), ("minor", MINOR))), reverse=True)
+    return scores[0][1], scores[1][1], scores[0][0] - scores[1][0]
+
+
+def measure(files: list[Path], beats: Path) -> dict:
+    """A song's tempo and key from its stems. The beat tracker hears the whole mix and says roughly how fast it is; the drums
+    (or the mix without them) then give the tempo exactly when the song holds it, and the range it moves in when it doesn't.
+    `grid` is the tracker's own answer, for writing MIDI."""
+    import numpy as np
+    import soundfile as sf
+    import torch
+    from muscriptor.utils.beats import BeatDetectionError, detect_grid
+    if not beats.exists():      # the beat tracker's checkpoint, which its makers give to anyone
+        from huggingface_hub import hf_hub_download
+        import shutil
+        beats.parent.mkdir(parents=True, exist_ok=True)
+        hf_hub_download(repo_id="MuScriptor/assets", filename=beats.name, local_dir=beats.parent)
+        shutil.rmtree(beats.parent / ".cache", ignore_errors=True)
+    parts, rate = {}, 0
+    for file in files:
+        data, rate = sf.read(str(file), dtype="float32", always_2d=True)
+        parts[file.stem] = data.mean(axis=1)
+    longest = max(len(x) for x in parts.values())
+    parts = {name: np.pad(x, (0, longest - len(x))) for name, x in parts.items()}
+    mix = sum(parts.values())
+    found: dict = {"bpm": None, "steady": False, "low": None, "high": None, "beats_per_bar": None, "key": None, "also": None, "grid": None}
+
+    try:
+        grid = detect_grid(torch.from_numpy(mix)[None], rate, checkpoint=str(beats))
+    except BeatDetectionError as e:     # no beat to follow
+        print(f"without a tempo: {e}", file=sys.stderr)
+        grid = None
+    if grid is not None:
+        drums = parts.get("drums")
+        heard = drums if drums is not None and len(parts) > 1 and np.abs(drums).max() > 0.02 else mix
+        envelope, fps = onset_envelope(heard, rate)
+        exact = refine_tempo(envelope, fps, grid.bpm)
+        stretches = local_tempos(envelope, fps, grid.bpm) or [exact]
+        steady = grid.steady and max(abs(t - exact) for t in stretches) <= STEADY * exact
+        found.update(grid=grid, steady=steady, beats_per_bar=grid.beats_per_bar, bpm=round(exact, 2) if steady else round(grid.bpm, 1),
+                     low=round(min(stretches), 1), high=round(max(stretches), 1))
+
+    pitched = [x for name, x in parts.items() if name not in UNPITCHED] if len(parts) > 1 else [mix]
+    if pitched and np.abs(sum(pitched)).max() > 0.02:
+        key, second, lead = key_of(pitch_classes(sum(pitched), rate))
+        found.update(key=key, also=second if lead < 0.1 else None)
+    return found
+
+
 def midi(source: Path, out: Path, models: Path, stem: str | None, tempo_from: list[Path], device: str | None) -> None:
     """Writes the notes played in one stem as a MIDI file, with MuScriptor (https://github.com/muscriptor/muscriptor, weights
     CC BY-NC 4.0).
@@ -466,32 +600,18 @@ def midi(source: Path, out: Path, models: Path, stem: str | None, tempo_from: li
     folder = models / MUSCRIPTOR
     if not (folder / "model.safetensors").exists():
         raise SystemExit(f"MuScriptor's model isn't at {folder}")
-    import numpy as np
-    import soundfile as sf
-    import torch
     from muscriptor import TranscriptionModel
     from muscriptor.events import NoteStartEvent, ProgressEvent
-    from muscriptor.utils.beats import BeatDetectionError, detect_grid
 
     started = time.time()
     say("loading")
     model = TranscriptionModel.load_model(folder / "model.safetensors", device=device)
 
-    grid = None
-    if (folder / BEATS).exists():
-        mix, rate = None, 0
-        for file in tempo_from or [source]:
-            data, rate = sf.read(str(file), dtype="float32", always_2d=True)
-            data = data.mean(axis=1)
-            if mix is None:
-                mix = data
-            else:
-                n = max(len(mix), len(data))
-                mix = np.pad(mix, (0, n - len(mix))) + np.pad(data, (0, n - len(data)))
-        try:
-            grid = detect_grid(torch.from_numpy(mix)[None], rate, checkpoint=str(folder / BEATS))
-        except BeatDetectionError as e:     # no beat to follow: the notes are still right, at a tempo that means nothing
-            print(f"without a tempo: {e}", file=sys.stderr)
+    import dataclasses
+    found = measure(tempo_from or [source], folder / BEATS)
+    grid = found["grid"]
+    if grid is not None and found["steady"]:
+        grid = dataclasses.replace(grid, bpm=found["bpm"])
 
     began, events = time.time(), []
     for event in model.transcribe(str(source), instruments=INSTRUMENTS.get(stem or "")):
@@ -508,11 +628,25 @@ def midi(source: Path, out: Path, models: Path, stem: str | None, tempo_from: li
         grid = grid.with_onset_delay(onsets)
     part = out.with_name(f".{out.name}.part")
     try:
-        part.write_bytes(model.events_to_midi_bytes(iter(events), beat_grid=grid))
+        part.write_bytes(with_key(model.events_to_midi_bytes(iter(events), beat_grid=grid), found["key"]))
         part.replace(out)
     finally:
         part.unlink(missing_ok=True)
-    say("midi", path=str(out), notes=len(onsets), bpm=round(grid.bpm, 2) if grid is not None else None, seconds=time.time() - started)
+    say("midi", path=str(out), notes=len(onsets), bpm=round(grid.bpm, 2) if grid is not None else None, key=found["key"], seconds=time.time() - started)
+
+
+def with_key(data: bytes, key: str | None) -> bytes:
+    """The MIDI file with its key signature written in, so a notation or piano roll view opens in the right key."""
+    if key is None:
+        return data
+    import io
+    import mido
+    file = mido.MidiFile(file=io.BytesIO(data))
+    note, mode = key.split()
+    file.tracks[0].insert(0, mido.MetaMessage("key_signature", key=note + ("m" if mode == "minor" else ""), time=0))
+    out = io.BytesIO()
+    file.save(file=out)
+    return out.getvalue()
 
 
 MIDI_FILES = [("MuScriptor/assets", BEATS), ("MuScriptor/muscriptor-medium", "config.json"), ("MuScriptor/muscriptor-medium", "model.safetensors")]
@@ -551,6 +685,9 @@ def main() -> None:
     f = sub.add_parser("fetch")
     f.add_argument("--model", required=True, choices=list(CHECKPOINTS))
     f.add_argument("--models", required=True, type=Path)
+    a = sub.add_parser("measure")
+    a.add_argument("--stems", required=True, nargs="+", type=Path, help="every stem of the song")
+    a.add_argument("--beats", required=True, type=Path, help="the beat tracker's checkpoint, downloaded there when it is missing")
     g = sub.add_parser("fetch-midi")
     g.add_argument("--models", required=True, type=Path, help="the folder MuScriptor's files go in")
     b = sub.add_parser("bounce")
@@ -574,6 +711,17 @@ def main() -> None:
             import traceback
             traceback.print_exc()
             say("error", message=f"{type(e).__name__}: {e}")
+            sys.exit(1)
+        return
+    if args.command == "measure":
+        try:
+            found = measure(args.stems, args.beats)
+            del found["grid"]
+            say("measured", **found)
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+            say("error", message=f"The tempo and key couldn't be measured ({type(e).__name__}).")
             sys.exit(1)
         return
     if args.command == "fetch-midi":

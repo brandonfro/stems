@@ -128,6 +128,29 @@ nonisolated enum Work {
         try LogicSession.xml(name: title, tracks: stems.map { ($0.title, $0.heard, mix.volume($0.name)) }).write(to: file, atomically: true, encoding: .utf8)
     }
 
+    // MARK: tempo and key
+
+    /// Measures a song's tempo and key from its stems as they were split. The beat tracker's checkpoint is downloaded the
+    /// first time when it isn't inside the app.
+    static func measure(_ project: Project, process: Process = Process()) async throws -> Music {
+        guard Engine.isSetUp else { throw Failure("The engine isn't here yet. Run stems download first.") }
+        let name = "muscriptor/beat_this-final0.ckpt", inside = Engine.models.appending(path: name)
+        let beats = FileManager.default.fileExists(atPath: inside.path) ? inside : Engine.support.appending(path: "models/" + name)
+        let found = Lines(), problems = Lines()
+        let words = [Engine.script.path, "measure", "--beats", beats.path, "--stems"] + project.stems.map(\.url.path)
+        let status = await Engine.run(Engine.python, words, process: process, logs: false) { line in
+            switch Engine.parse(line) {
+            case .measured: found.add(line)
+            case .error(let message): problems.add(message)
+            default: break
+            }
+        }
+        guard status == 0, let line = found.all.last, case .measured(let music) = Engine.parse(line) else {
+            throw Failure(problems.all.last ?? "The tempo and key couldn't be measured.")
+        }
+        return music
+    }
+
     // MARK: MIDI
 
     /// MuScriptor's model. Its makers give it only to someone who has accepted its license, so it is inside the app only when

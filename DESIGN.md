@@ -18,3 +18,4 @@ It should look like an app Apple ships with macOS 27. Notes is the reference for
 - **Sidebar:** one plain list until a project is saved, then two headings: Saved for .stem files, Splits for the library.
 - **MIDI:** a keys button on every track, after mute and solo and drawn like them (asked for by the user, 2027-01-01). While it works it shows a small round progress, and a click stops it.
 - **Menus:** everything on screen is also in the menu bar.
+- **Tempo and key:** at the end of the line under the song's name, as in "75.26 BPM, F major" (asked for by the user, 2027-01-01). A tempo that drifts reads "about 65 BPM". Measured once and kept in the project.

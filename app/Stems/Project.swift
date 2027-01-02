@@ -37,6 +37,39 @@ nonisolated struct Recipe: Sendable, Hashable, Codable {
 
 /// A finished split. Its stems stay in `~/Music/Stems/<song>/<option>`, with a small `project.json` beside them, so
 /// it can be opened again without splitting. A .stem file holds the same things, in a folder that Finder shows as one file.
+/// A song's tempo and key, as the engine measured them from its stems.
+nonisolated struct Music: Sendable, Hashable, Codable {
+    /// Beats a minute: to a hundredth when the song holds its tempo, and its average when it doesn't.
+    var bpm: Double?
+    var steady = false
+    /// The slowest and fastest 20 seconds of the song.
+    var low: Double?, high: Double?
+    var beatsPerBar: Int?
+    /// As in "F major".
+    var key: String?
+    /// The key that fits nearly as well, when one does.
+    var also: String?
+
+    var tempo: String? {
+        guard let bpm else { return nil }
+        return steady ? bpm.formatted(.number.precision(.fractionLength(0...2))) + " BPM" : "about \(Int(bpm.rounded())) BPM"
+    }
+    /// For the line under a song's name.
+    var summary: String { [tempo, key].compactMap(\.self).joined(separator: ", ") }
+    /// Everything that was measured, in sentences.
+    var details: String {
+        var lines: [String] = []
+        if let bpm, let tempo {
+            if steady { lines.append("Tempo: \(tempo)") }
+            else if let low, let high { lines.append("Tempo: \(tempo). It moves between \(low.formatted()) and \(high.formatted()), averaging \(bpm.formatted()).") }
+            else { lines.append("Tempo: \(tempo)") }
+        }
+        if let beatsPerBar { lines.append("\(beatsPerBar) beats to the bar") }
+        if let key { lines.append("Key: \(key)" + (also.map { ". \($0) fits nearly as well." } ?? "")) }
+        return lines.isEmpty ? "No tempo or key was found." : lines.joined(separator: "\n")
+    }
+}
+
 nonisolated struct Project: Sendable, Identifiable, Hashable {
     var folder: URL
     /// The audio it was split from, when that is known.
@@ -45,6 +78,8 @@ nonisolated struct Project: Sendable, Identifiable, Hashable {
     var mix = Mix()
     var loop: Loop?
     var made: Recipe?
+    /// Nil until it has been measured.
+    var music: Music?
     var saved: Date = .distantPast
     /// The option's name, kept in a .stem file. A split in the library has it as its folder's name.
     var optionName: String?
@@ -63,6 +98,7 @@ nonisolated struct Project: Sendable, Identifiable, Hashable {
         var mix: Mix?
         var loop: Loop?
         var made: Recipe?
+        var music: Music?
         var option: String?
     }
 
@@ -71,7 +107,7 @@ nonisolated struct Project: Sendable, Identifiable, Hashable {
 
     /// Writes the project beside its stems. Stems are stored by name, so the folder can be moved or renamed.
     func write() throws {
-        let file = File(source: source?.path, stems: stems.map { .init(name: $0.name, peak: $0.peak, cleanup: $0.cleanup) }, mix: mix, loop: loop, made: made, option: isFile ? optionName : nil)
+        let file = File(source: source?.path, stems: stems.map { .init(name: $0.name, peak: $0.peak, cleanup: $0.cleanup) }, mix: mix, loop: loop, made: made, music: music, option: isFile ? optionName : nil)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(file).write(to: folder.appending(path: Self.fileName), options: .atomic)
@@ -80,6 +116,13 @@ nonisolated struct Project: Sendable, Identifiable, Hashable {
     /// Notes how it was made on a split from before that was kept, without changing its place in the list.
     mutating func note(_ recipe: Recipe) {
         made = recipe
+        try? write()
+        try? FileManager.default.setAttributes([.modificationDate: saved], ofItemAtPath: folder.appending(path: Self.fileName).path)
+    }
+
+    /// Notes the tempo and key, without changing its place in the list.
+    mutating func note(_ measured: Music) {
+        music = measured
         try? write()
         try? FileManager.default.setAttributes([.modificationDate: saved], ofItemAtPath: folder.appending(path: Self.fileName).path)
     }
@@ -131,6 +174,7 @@ nonisolated extension Project {
             mix = file.mix ?? Mix()
             loop = file.loop
             made = file.made
+            music = file.music
             optionName = file.option
             stems = file.stems.map { Stem(name: $0.name, url: folder.appending(path: $0.name + ".wav"), peak: $0.peak, cleanup: $0.cleanup) }
                 .filter { files.fileExists(atPath: $0.url.path) }

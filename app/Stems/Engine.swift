@@ -50,6 +50,7 @@ nonisolated enum EngineEvent: Sendable {
     case done(stems: [Stem], splitSeconds: Double, audioSeconds: Double)
     /// A stem's notes were written as MIDI.
     case midi(notes: Int, bpm: Double?)
+    case measured(Music)
     case error(String)
 }
 
@@ -163,6 +164,9 @@ nonisolated enum Engine {
             }
             return .done(stems: stems, splitSeconds: object["split_seconds"] as? Double ?? 0, audioSeconds: object["audio_seconds"] as? Double ?? 0)
         case "midi": return .midi(notes: object["notes"] as? Int ?? 0, bpm: object["bpm"] as? Double)
+        case "measured":
+            return .measured(Music(bpm: object["bpm"] as? Double, steady: object["steady"] as? Bool ?? false, low: object["low"] as? Double, high: object["high"] as? Double,
+                                   beatsPerBar: object["beats_per_bar"] as? Int, key: object["key"] as? String, also: object["also"] as? String))
         case "error": return .error(object["message"] as? String ?? "The engine stopped.")
         default: return nil
         }

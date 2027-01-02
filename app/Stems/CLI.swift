@@ -41,6 +41,7 @@ enum CLI {
     Projects                         PROJECT is a song's name or part of it, song/split, or a .stem file.
       stems list                     Every project.
       stems show PROJECT             Its stems, mix and loop.
+      stems measure PROJECT          Its tempo and key, measured from the stems and kept in the project.
       stems play PROJECT             Play it. --from TIME starts there, --stems A,B plays only those.
       stems mix PROJECT              Change the mix, which is saved:
           --mute A,B  --unmute A,B  --solo A,B  --unsolo A,B  (or all)
@@ -86,6 +87,12 @@ enum CLI {
         case "show":
             let words = try Arguments(rest, flags: ["json"])
             try show(find(words.only("a project")), json: words.has("json"))
+        case "measure":
+            var project = try find(Arguments(rest, flags: ["json"]).only("a project"))
+            let music = try await Work.measure(project)
+            project.note(music)
+            tellApp()
+            if rest.contains("--json") { try printJSON(music) } else { print(music.details) }
         case "play": try await play(Arguments(rest, values: ["from", "stems"]))
         case "mix": try mix(Arguments(rest, values: ["mute", "unmute", "solo", "unsolo", "volume", "loop"], flags: ["reset", "json"]))
         case "clean": try await clean(Arguments(rest, values: ["stems", "preset", "set"], flags: ["off", "json"]))
@@ -253,6 +260,7 @@ enum CLI {
         print(name(project))
         print(project.folder.path)
         if let made = project.made { print("Made with \(made.summary)") }
+        if let music = project.music, !music.summary.isEmpty { print(music.summary) }
         if let loop = project.loop { print("Loop \(clock(loop.start))-\(clock(loop.end)), \(loop.isOn ? "on" : "off")") }
         print("")
         for stem in project.stems {
@@ -616,11 +624,12 @@ enum CLI {
         let song, split, folder: String
         let saved: Bool
         let made: Recipe?
+        let music: Music?
         let loop: Loop?
         let stems: [Track]
 
         init(_ project: Project) {
-            song = project.song; split = project.option; folder = project.folder.path; saved = project.isFile; made = project.made; loop = project.loop
+            song = project.song; split = project.option; folder = project.folder.path; saved = project.isFile; made = project.made; music = project.music; loop = project.loop
             stems = project.stems.map { Track(name: $0.name, title: $0.title, file: $0.heard.path, cleanup: $0.cleanup, peak: $0.peak, volume: project.mix.volume($0.name),
                                               muted: project.mix.muted.contains($0.name), solo: project.mix.soloed.contains($0.name), heard: project.mix.isAudible($0.name)) }
         }

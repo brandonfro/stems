@@ -112,6 +112,14 @@ you unasked. Once:
 
 Until then everything else works, and the button says what is missing.
 
+## Tempo and key
+
+Each project shows its tempo and key under the song's name, measured once from the stems and kept in `project.json`. A beat
+tracker hears the whole mix and finds the beat, then every onset in the drum stem sets the tempo to a hundredth of a beat per
+minute. A song that drifts, as a live band does, shows its average as "about 65 BPM", and `stems measure` gives the range it
+moves in. The key comes from the pitched stems, with the runner-up named when two keys fit nearly as well. MIDI files are
+written at that tempo and carry the key signature.
+
 ## The `stems` command
 
 Everything the window does, from Terminal or a script. It is the app's own program started without a window
@@ -129,6 +137,7 @@ stems clean "my song" --stems vocals --preset "Stem Cleanup" --set mix=0.5
 stems play "my song"
 stems bounce "my song" mix.mp3 --stems drums,bass
 stems midi "my song" bass bassline.mid
+stems measure "my song"
 stems save "my song" ~/Desktop/song.stem
 ```
 

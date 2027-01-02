@@ -465,6 +465,23 @@ import UniformTypeIdentifiers
         duration = player.duration
         timeline.reset(duration: duration)
         phase = .done
+        measure()
+    }
+
+    private var measuring: Set<String> = []
+
+    /// Finds the open project's tempo and key once, while it plays. They are kept in the project.
+    private func measure() {
+        guard var project = current, project.music == nil, Engine.isSetUp, !measuring.contains(project.id) else { return }
+        measuring.insert(project.id)
+        Task {
+            defer { measuring.remove(project.id) }
+            guard let music = try? await Work.measure(project) else { return }
+            if let disk = Project(at: project.folder) { project = disk }      // the mix may have changed meanwhile
+            project.note(music)
+            if current?.id == project.id { current?.music = music }
+            refresh()
+        }
     }
 
     func showInFinder(_ project: Project) {
@@ -551,7 +568,7 @@ import UniformTypeIdentifiers
                     status = "Splitting"
                     progress = Double(done) / Double(of)
                     secondsLeft = seconds / Double(done) * Double(of - done)
-                case .done, .midi, .error: break
+                case .done, .midi, .measured, .error: break
                 }
             }
             guard phase == .splitting else { return }      // cancelled
@@ -568,6 +585,7 @@ import UniformTypeIdentifiers
             current = project
             showsQuiet = false; selected = []
             refresh()
+            measure()
             player.load(stems)
             timeline.reset(duration: player.duration)
             phase = .done
