@@ -2,7 +2,7 @@ import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { Button, Card, GlassProvider, Segment, SegmentedControl, Toolbar, ToolbarGroup, Tooltip } from "refract-ui";
 
 const GITHUB = "https://github.com/brandonfro/stems";
-const INSTALL = "brew trust brandonfro/tap\nbrew install brandonfro/tap/stems";
+const INSTALL = ["brew trust brandonfro/tap", "brew install brandonfro/tap/stems"];
 
 // What each option gives, from the engine's own list and the README's table of times.
 const OPTIONS = [
@@ -42,19 +42,20 @@ const DONE_ICON = (
 	</svg>
 );
 
-/** The commands as a block of code with a copy button in its corner, which shows a check for two seconds once it has copied. */
-function Install() {
+/** One command as a block of code with a copy button at its end, which shows a check for two seconds once it has copied. */
+function Command({ children }: { children: string }) {
 	const [copied, setCopied] = useState(false);
+	const code = useRef<HTMLElement>(null);
 	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 	useEffect(() => () => clearTimeout(timer.current), []);
 
 	async function copy() {
 		try {
-			await navigator.clipboard.writeText(INSTALL);
+			await navigator.clipboard.writeText(children);
 		} catch {
-			// No clipboard here, as on a page not served over HTTPS: select the lines, so Command-C copies them.
+			// No clipboard here, as on a page not served over HTTPS: select the line, so Command-C copies it.
 			const range = document.createRange();
-			range.selectNodeContents(document.querySelector(".brew code")!);
+			range.selectNodeContents(code.current!);
 			getSelection()?.removeAllRanges();
 			getSelection()?.addRange(range);
 			return;
@@ -65,10 +66,10 @@ function Install() {
 	}
 
 	return (
-		<Card className="brew">
-			<pre tabIndex={0}><code>{INSTALL.split("\n").map((line) => <span key={line}>{line}{"\n"}</span>)}</code></pre>
+		<Card className="command">
+			<pre tabIndex={0}><code ref={code}>{children}</code></pre>
 			<Tooltip content={copied ? "Copied" : "Copy"}>
-				<Button className="copy" variant="plain" shape="circle" aria-label="Copy the commands" data-copied={copied || undefined} onClick={copy}>
+				<Button className="copy" variant="plain" shape="circle" aria-label={`Copy ${children}`} data-copied={copied || undefined} onClick={copy}>
 					{copied ? DONE_ICON : COPY_ICON}
 				</Button>
 			</Tooltip>
@@ -128,7 +129,9 @@ export function App() {
 				<section className="sheet install" id="install">
 					<h2 className="mid">Install it with Homebrew</h2>
 					<p>Homebrew builds Stems on your Mac and fetches each model from its maker. It takes several minutes and a few gigabytes.</p>
-					<Install />
+					<div className="brew">
+						{INSTALL.map((line) => <Command key={line}>{line}</Command>)}
+					</div>
 					<p className="note">Stems needs Apple silicon, macOS 27 and Xcode. When it is done, <code>brew</code> says how to put the app in Applications and add MIDI. You can also <a href={`${GITHUB}#installing`}>build it by hand</a>.</p>
 				</section>
 
