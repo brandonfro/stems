@@ -83,10 +83,11 @@ footer span { margin-right: auto; }
 .stems li { display: inline-flex; align-items: center; gap: .5em; padding: .25em .8em .25em .65em; border-radius: 99px; background: color-mix(in srgb, var(--stem) 20%, transparent); }
 .stems li::before { content: ""; width: .6em; height: .6em; border-radius: 50%; background: var(--stem); }
 .time { color: var(--quiet); font-size: calc(var(--b) * .9); }
-/* Each sheet has a solid color of its own: track colors in the app's order, pale enough to read on. */
+/* Each sheet has a solid color of its own. There are three, the icon's: blue, green and orange, pale enough to read on.
+   The second time round they are paler still. */
 .sheet { background: color-mix(in srgb, var(--tint) var(--tinted), var(--page)); }
-:root { --tinted: 11%; }
-@media (prefers-color-scheme: dark) { :root { --tinted: 15%; } }
+:root { --tinted: 11%; --tinted-less: 6%; }
+@media (prefers-color-scheme: dark) { :root { --tinted: 15%; --tinted-less: 8%; } }
 .hero { --tint: var(--stem-1); }
 /* The page itself has the first sheet's color, which Safari takes for its own bar above it, so that isn't a different one.
    It has to be on the body: Safari on iPhone reads the color there. Every sheet and the footer paint over it.
@@ -95,9 +96,9 @@ html, body { background: color-mix(in srgb, var(--stem-1) var(--tinted), var(--p
 footer { background: var(--page); }
 main > .sheet:nth-child(1) { --tint: var(--stem-2); }
 main > .sheet:nth-child(2) { --tint: var(--stem-3); }
-main > .sheet:nth-child(3) { --tint: var(--stem-4); }
-main > .sheet:nth-child(4) { --tint: var(--stem-6); }
-main > .sheet:nth-child(5) { --tint: var(--stem-9); }
+main > .sheet:nth-child(3) { --tint: var(--stem-1); --tinted: var(--tinted-less); }
+main > .sheet:nth-child(4) { --tint: var(--stem-2); --tinted: var(--tinted-less); }
+main > .sheet:nth-child(5) { --tint: var(--stem-3); --tinted: var(--tinted-less); }
 
 /* The commands, as code is shown on most projects' pages: each in a block of its own, with a copy button at its end. */
 .brew { display: grid; gap: 12px; width: fit-content; max-width: 100%; margin: calc(var(--b) * 1.6) auto 0; }
