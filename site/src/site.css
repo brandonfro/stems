@@ -83,7 +83,16 @@ footer span { margin-right: auto; }
 .stems li { display: inline-flex; align-items: center; gap: .5em; padding: .25em .8em .25em .65em; border-radius: 99px; background: color-mix(in srgb, var(--stem) 20%, transparent); }
 .stems li::before { content: ""; width: .6em; height: .6em; border-radius: 50%; background: var(--stem); }
 .time { color: var(--quiet); font-size: calc(var(--b) * .9); }
-.install { background: var(--raised); }
+/* Each sheet has a solid color of its own: track colors in the app's order, pale enough to read on. */
+.sheet { background: color-mix(in srgb, var(--tint) var(--tinted), var(--page)); }
+:root { --tinted: 11%; }
+@media (prefers-color-scheme: dark) { :root { --tinted: 15%; } }
+.hero { --tint: var(--stem-1); }
+main > .sheet:nth-child(1) { --tint: var(--stem-2); }
+main > .sheet:nth-child(2) { --tint: var(--stem-3); }
+main > .sheet:nth-child(3) { --tint: var(--stem-4); }
+main > .sheet:nth-child(4) { --tint: var(--stem-6); }
+main > .sheet:nth-child(5) { --tint: var(--stem-9); }
 
 /* The commands, as code is shown on most projects' pages: each in a block of its own, with a copy button at its end. */
 .brew { display: grid; gap: 12px; width: fit-content; max-width: 100%; margin: calc(var(--b) * 1.6) auto 0; }
