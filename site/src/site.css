@@ -110,3 +110,11 @@ a.vitre-button { cursor: pointer; transition: scale .15s ease, box-shadow .15s e
 }
 a.vitre-button:active { scale: .98; }
 @media (prefers-reduced-motion: reduce) { a.vitre-button, a.vitre-button:hover, a.vitre-button:active { scale: none; transition: none; } }
+
+/* The corner links are the library's navigation bar at the stem picker's size, so its pill moves the same way. */
+.bar.vitre-bar { width: auto; max-width: none; padding: 2px; }
+.bar .vitre-items { padding-inline: 0; }
+.bar .vitre-pill { top: 2px; bottom: 2px; }
+.bar .vitre-item { flex-direction: row; height: 36px; padding: 0 16px; font-size: 15px; font-weight: 500; cursor: pointer; }
+.bar .vitre-item-icon { display: none; }
+@media (hover: hover) { .bar .vitre-item:hover { background-color: color-mix(in srgb, var(--link) 14%, transparent); } }

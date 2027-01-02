@@ -1,5 +1,5 @@
 import { type CSSProperties, useEffect, useRef, useState } from "react";
-import { Button, Card, GlassProvider, Segment, SegmentedControl, Toolbar, ToolbarGroup, Tooltip } from "refract-ui";
+import { Button, Card, GlassProvider, Segment, SegmentedControl, TabBar, TabBarItem, Tooltip } from "refract-ui";
 
 const GITHUB = "https://github.com/brandonfro/stems";
 const INSTALL = ["brew trust brandonfro/tap", "brew install brandonfro/tap/stems"];
@@ -78,15 +78,28 @@ function Command({ children }: { children: string }) {
 	);
 }
 
+/** The two links that stay in the corner, on one piece of glass. Its pill slides to Install while the install section is on screen, as the pill in the stem picker slides to the chosen count. */
+function Corner() {
+	const [at, setAt] = useState<string | null>(null);
+	useEffect(() => {
+		const install = document.getElementById("install");
+		if (!install) return;
+		const watcher = new IntersectionObserver(([entry]) => setAt(entry.isIntersecting ? "install" : null), { rootMargin: "-40% 0px -40% 0px" });
+		watcher.observe(install);
+		return () => watcher.disconnect();
+	}, []);
+	return (
+		<TabBar className="bar" label="Stems" value={at} onValueChange={(value) => { if (value === "install") setAt(value); }}>
+			<TabBarItem value="install" icon={null} render={<a href="#install" />}>Install</TabBarItem>
+			<TabBarItem value="github" icon={null} render={<a href={GITHUB} />}>GitHub</TabBarItem>
+		</TabBar>
+	);
+}
+
 export function App() {
 	return (
 		<GlassProvider>
-			<Toolbar className="bar" label="Stems">
-				<ToolbarGroup>
-					<Button variant="plain" render={<a href="#install" />}>Install</Button>
-					<Button variant="plain" render={<a href={GITHUB} />}>GitHub</Button>
-				</ToolbarGroup>
-			</Toolbar>
+			<Corner />
 
 			<header className="sheet hero">
 				<img className="icon" src="icon.png" width={512} height={512} alt="" />
