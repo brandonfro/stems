@@ -30,6 +30,19 @@ function StemPicker() {
 	);
 }
 
+/** Whether the Mac is in dark mode. False on the server and in the first frame, as the HTML is. */
+function useDark() {
+	const [dark, setDark] = useState(false);
+	useEffect(() => {
+		const query = matchMedia("(prefers-color-scheme: dark)");
+		const update = () => setDark(query.matches);
+		update();
+		query.addEventListener("change", update);
+		return () => query.removeEventListener("change", update);
+	}, []);
+	return dark;
+}
+
 const COPY_ICON = (
 	<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
 		<rect x="9" y="9" width="12" height="12" rx="2.5" />
@@ -79,8 +92,9 @@ function Command({ children }: { children: string }) {
 }
 
 export function App() {
+	const dark = useDark();
 	return (
-		<GlassProvider>
+		<GlassProvider backdrop={dark ? "backdrop-dark.svg" : "backdrop.svg"}>
 			<Toolbar className="bar" label="Stems">
 				<ToolbarGroup>
 					<Button variant="plain" render={<a href="#install" />}>Install</Button>
