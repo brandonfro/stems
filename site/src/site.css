@@ -90,10 +90,9 @@ footer span { margin-right: auto; }
 @media (prefers-color-scheme: dark) { :root { --tinted: 15%; --tinted-less: 8%; } }
 .hero { --tint: var(--stem-1); }
 /* The page itself has the first sheet's color, which Safari takes for its own bar above it, so that isn't a different one.
-   It has to be on the body: Safari on iPhone reads the color there. Every sheet and the footer paint over it.
+   It has to be on the body: Safari on iPhone reads the color there. Every sheet paints over it, and the footer keeps it, so the page ends in the color that shows when it is pulled past its end.
    The same color is in index.html as theme-color, worked out by hand: #e3f0ff and #13253a. */
 html, body { background: color-mix(in srgb, var(--stem-1) var(--tinted), var(--page)); }
-footer { background: var(--page); }
 main > .sheet:nth-child(1) { --tint: var(--stem-2); }
 main > .sheet:nth-child(2) { --tint: var(--stem-3); }
 main > .sheet:nth-child(3) { --tint: var(--stem-1); --tinted: var(--tinted-less); }
