@@ -111,10 +111,14 @@ a.vitre-button { cursor: pointer; transition: scale .15s ease, box-shadow .15s e
 a.vitre-button:active { scale: .98; }
 @media (prefers-reduced-motion: reduce) { a.vitre-button, a.vitre-button:hover, a.vitre-button:active { scale: none; transition: none; } }
 
-/* The corner links are the library's navigation bar at the stem picker's size, so its pill moves the same way. */
-.bar.vitre-bar { width: auto; max-width: none; padding: 2px; }
+/* The corner links are the library's navigation bar drawn as the stem picker's control is: a gray track at its size,
+   a white pill that slides to the chosen link, and the chosen link's words heavier. */
+.bar.vitre-bar { width: auto; max-width: none; padding: 2px; background-color: light-dark(#e2e2e4, #2c2c2e); box-shadow: none; }
+.bar > .vitre-back, .bar > .vitre-canvas-box { display: none; }
 .bar .vitre-items { padding-inline: 0; }
-.bar .vitre-pill { top: 2px; bottom: 2px; }
-.bar .vitre-item { flex-direction: row; height: 36px; padding: 0 16px; font-size: 15px; font-weight: 500; cursor: pointer; }
+.bar .vitre-pill { top: 2px; bottom: 2px; box-shadow: 0 1px 4px rgb(0 0 0 / .1); }
+.bar .vitre-pill, .bar:not([data-live]) .vitre-item[data-chosen] { background-color: light-dark(#ffffff, #6c6e74); }
+.bar .vitre-item { flex-direction: row; height: 32px; padding: 0 18px; font-size: 14px; font-weight: 500; cursor: pointer; color: var(--text); }
+.bar .vitre-item[data-chosen], .bar .vitre-item[data-lit], .bar .vitre-item[data-lit]:hover { font-weight: 650; color: var(--text); }
 .bar .vitre-item-icon { display: none; }
-@media (hover: hover) { .bar .vitre-item:hover { background-color: color-mix(in srgb, var(--link) 14%, transparent); } }
+@media (hover: hover) { .bar .vitre-item:not([data-chosen]):hover { background-color: light-dark(rgb(255 255 255 / .55), rgb(108 110 116 / .5)); } }
