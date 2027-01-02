@@ -77,6 +77,7 @@ struct MixerView: View {
                     Button("Bounce to WAV or MP3…") { model.bounce() }.disabled(model.isBouncing)
                     Button("Export Stems…") { model.exportStems() }
                     Button("Export to Logic…") { model.exportToLogic() }
+                    Button("Export to Ableton Live…") { model.exportToAbleton() }
                 }
                 .menuIndicator(.hidden).help("Export")
             }

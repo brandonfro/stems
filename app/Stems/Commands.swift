@@ -29,6 +29,7 @@ struct FileCommands: View {
         Button(model.selected.isEmpty ? "Bounce…" : "Bounce Selected Tracks…") { model.bounce() }.keyboardShortcut("b").disabled(model.phase != .done || model.isBouncing)
         Button(model.selected.isEmpty ? "Export Stems…" : "Export Selected Stems…") { model.exportStems() }.keyboardShortcut("e", modifiers: [.command, .shift]).disabled(model.phase != .done)
         Button("Export to Logic…") { model.exportToLogic() }.keyboardShortcut("e").disabled(model.phase != .done)
+        Button("Export to Ableton Live…") { model.exportToAbleton() }.disabled(model.phase != .done)
         Button("Move to Trash") { if let project = model.current { model.trash(project) } }
             .keyboardShortcut(.delete).disabled(model.phase != .done || model.current == nil)
         if !Engine.isInside { Divider() }

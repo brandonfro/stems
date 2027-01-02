@@ -128,6 +128,11 @@ nonisolated enum Work {
         try LogicSession.xml(name: title, tracks: stems.map { ($0.title, $0.heard, mix.volume($0.name)) }).write(to: file, atomically: true, encoding: .utf8)
     }
 
+    /// Writes a set for Ableton Live with every stem on its own track, at its fader level, muted if it can't be heard here.
+    static func ableton(_ stems: [Stem], mix: Mix, music: Music?, to file: URL) throws {
+        try AbletonSession.write(to: file, tracks: stems.map { ($0.title, $0.heard, mix.volume($0.name), mix.isAudible($0.name)) }, bpm: music?.bpm)
+    }
+
     // MARK: tempo and key
 
     /// Measures a song's tempo and key from its stems as they were split. The beat tracker's checkpoint is downloaded the

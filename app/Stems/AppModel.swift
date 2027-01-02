@@ -686,6 +686,29 @@ import UniformTypeIdentifiers
         }
     }
 
+    /// Asks where to, writes a Live set with every stem on its own track, at its fader level and the song's tempo, and opens it in Live.
+    func exportToAbleton() {
+        guard phase == .done, !stems.isEmpty else { return }
+        problem = nil; notice = nil
+        guard let live = AbletonSession.app else {
+            problem = "Ableton Live isn't on this Mac. A Live set is made from the empty one inside Live."
+            return
+        }
+        let panel = NSSavePanel()
+        panel.title = "Export to Ableton Live"; panel.prompt = "Export"
+        panel.message = "The set uses the stems where they are, in \(current?.isFile == true ? title + ".stem" : "Music, Stems")."
+        panel.allowedContentTypes = [UTType(filenameExtension: "als") ?? .data]
+        panel.nameFieldStringValue = title.replacingOccurrences(of: "/", with: "-") + ".als"
+        guard panel.runModal() == .OK, let file = panel.url else { return }
+        do {
+            try Work.ableton(stems, mix: player.mix, music: current?.music, to: file)
+        } catch {
+            problem = "The set couldn't be written. \(error.localizedDescription)"
+            return
+        }
+        NSWorkspace.shared.open([file], withApplicationAt: live, configuration: NSWorkspace.OpenConfiguration())
+    }
+
     /// Asks where to, then writes the notes played in one stem as a MIDI file.
     func exportMIDI(_ stem: Stem) {
         guard phase == .done, writingMIDI == nil, let project = current else { return }

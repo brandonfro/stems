@@ -64,6 +64,7 @@ enum CLI {
       stems bounce PROJECT FILE      Mix what can be heard into a .wav or .mp3. --stems A,B mixes those instead.
       stems export PROJECT FOLDER    Copy the stems into a new folder there. --stems A,B copies only those.
       stems logic PROJECT FILE       Write a .fcpxml for Logic Pro. --open opens it there.
+      stems ableton PROJECT FILE     Write an .als set for Ableton Live, which has to be on this Mac. --open opens it there.
       stems midi PROJECT STEM FILE   Write the notes played in one stem as a .mid file, at the song's tempo.
 
     Setting up
@@ -113,6 +114,7 @@ enum CLI {
         case "bounce": try await bounce(Arguments(rest, values: ["stems"], flags: ["force"]))
         case "export": try await export(Arguments(rest, values: ["stems"]))
         case "logic": try await logic(Arguments(rest, flags: ["force", "open"]))
+        case "ableton": try await ableton(Arguments(rest, flags: ["force", "open"]))
         case "midi": try await midi(Arguments(rest, flags: ["force"]))
         case "models": try models(Arguments(rest, flags: ["json"]))
         case "download": try await download(Arguments(rest).words)
@@ -464,6 +466,16 @@ enum CLI {
         print(file.path)
         guard words.has("open") else { return }
         guard let app else { throw Work.Failure("Logic Pro isn't on this Mac.") }
+        _ = try await NSWorkspace.shared.open([file], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    private static func ableton(_ words: Arguments) async throws {
+        let (project, file) = try projectAndPlace(words, "an .als file")
+        guard file.pathExtension.lowercased() == "als" else { throw Usage(message: "A set for Ableton Live is an .als file.") }
+        try makeWay(file, words)
+        try Work.ableton(project.stems, mix: project.mix, music: project.music, to: file)
+        print(file.path)
+        guard words.has("open"), let app = AbletonSession.app else { return }
         _ = try await NSWorkspace.shared.open([file], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
     }
 

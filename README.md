@@ -200,6 +200,9 @@ usually just opens.
   the stems as split, without the faders.
 - **Export to Logic.** Writes a `.fcpxml` where you choose (every stem on its own track from zero, at its fader level)
   and opens it in Logic Pro, which imports Final Cut Pro XML as a new project.
+- **Export to Ableton Live.** Writes an `.als` set where you choose and opens it in Live: every stem on its own audio
+  track from zero, at its fader level, muted if it is muted here, with the set at the song's tempo. The clips are
+  unwarped, so they play exactly as split. Live has to be on the Mac, since the set is made from the empty one inside it.
 
 ## License
 
