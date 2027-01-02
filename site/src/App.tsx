@@ -1,5 +1,5 @@
-import { type CSSProperties, useState } from "react";
-import { Button, Card, GlassProvider, Segment, SegmentedControl, Toaster, Toolbar, ToolbarGroup, toast } from "refract-ui";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { Button, Card, GlassProvider, Segment, SegmentedControl, Toolbar, ToolbarGroup, Tooltip } from "refract-ui";
 
 const GITHUB = "https://github.com/brandonfro/stems";
 const INSTALL = "brew trust brandonfro/tap\nbrew install brandonfro/tap/stems";
@@ -30,18 +30,49 @@ function StemPicker() {
 	);
 }
 
+const COPY_ICON = (
+	<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+		<rect x="9" y="9" width="12" height="12" rx="2.5" />
+		<path d="M5 15H4.5A2.5 2.5 0 0 1 2 12.500V4.500A2.500 2.500 0 0 1 4.500 2h8A2.500 2.500 0 0 1 15 4.500V5" />
+	</svg>
+);
+const DONE_ICON = (
+	<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+		<path d="M5 12.500l4.500 4.500L19 7.500" />
+	</svg>
+);
+
+/** The commands as a block of code with a copy button in its corner, which shows a check for two seconds once it has copied. */
 function Install() {
+	const [copied, setCopied] = useState(false);
+	const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+	useEffect(() => () => clearTimeout(timer.current), []);
+
 	async function copy() {
 		try {
 			await navigator.clipboard.writeText(INSTALL);
-			toast({ title: "Copied", description: "Paste the two lines into Terminal." });
 		} catch {
-			toast({ title: "Couldn't copy", description: "Select the two lines and copy them yourself.", tone: "danger" });
+			// No clipboard here, as on a page not served over HTTPS: select the lines, so Command-C copies them.
+			const range = document.createRange();
+			range.selectNodeContents(document.querySelector(".brew code")!);
+			getSelection()?.removeAllRanges();
+			getSelection()?.addRange(range);
+			return;
 		}
+		setCopied(true);
+		clearTimeout(timer.current);
+		timer.current = setTimeout(() => setCopied(false), 2000);
 	}
+
 	return (
-		<Card className="brew" actions={<Button variant="prominent" onClick={copy}>Copy</Button>}>
-			<pre tabIndex={0}><code>{INSTALL}</code></pre>
+		<Card className="brew">
+			<pre tabIndex={0}><code>{INSTALL.split("\n").map((line) => <span key={line}>{line}{"\n"}</span>)}</code></pre>
+			<Tooltip content={copied ? "Copied" : "Copy"}>
+				<Button className="copy" variant="plain" shape="circle" aria-label="Copy the commands" data-copied={copied || undefined} onClick={copy}>
+					{copied ? DONE_ICON : COPY_ICON}
+				</Button>
+			</Tooltip>
+			<span className="said" role="status">{copied ? "Copied" : ""}</span>
 		</Card>
 	);
 }
@@ -115,7 +146,6 @@ export function App() {
 				<a href={GITHUB}>GitHub</a>
 				<a href={`${GITHUB}#license`}>License</a>
 			</footer>
-			<Toaster />
 		</GlassProvider>
 	);
 }

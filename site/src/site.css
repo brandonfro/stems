@@ -84,5 +84,12 @@ footer span { margin-right: auto; }
 .stems li { display: inline-flex; align-items: center; gap: .5em; padding: .25em .8em .25em .65em; border-radius: 99px; background: color-mix(in srgb, var(--stem) 20%, transparent); }
 .stems li::before { content: ""; width: .6em; height: .6em; border-radius: 50%; background: var(--stem); }
 .time { color: var(--quiet); font-size: calc(var(--b) * .9); }
-.sheet > .brew { width: fit-content; max-width: 100%; margin: calc(var(--b) * 1.6) auto 0; }
-.brew pre { margin: 0; padding: 0; border: 0; background: none; }
+/* The commands, as code is shown on most projects' pages: a prompt before each line that isn't selected or copied, and a copy button in the corner. */
+.sheet > .brew { position: relative; width: fit-content; max-width: 100%; margin: calc(var(--b) * 1.6) auto 0; padding-inline-end: calc(var(--b) * 3.6); }
+.brew pre { margin: 0; padding: 0; border: 0; background: none; user-select: text; -webkit-user-select: text; }
+.brew code span::before { content: "$ "; color: var(--quiet); user-select: none; -webkit-user-select: none; }
+.brew .copy { position: absolute; top: calc(var(--b) * .6); inset-inline-end: calc(var(--b) * .6); color: var(--quiet); }
+.brew .copy:hover { color: var(--text); }
+.brew .copy[data-copied] { color: #248a3d; }
+@media (prefers-color-scheme: dark) { .brew .copy[data-copied] { color: #30d158; } }
+.said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
