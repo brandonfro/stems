@@ -88,6 +88,10 @@ footer span { margin-right: auto; }
 :root { --tinted: 11%; }
 @media (prefers-color-scheme: dark) { :root { --tinted: 15%; } }
 .hero { --tint: var(--stem-1); }
+/* The window around the page has the first sheet's color, so the browser's own bar above it isn't a different one.
+   The same color is in index.html as theme-color, worked out by hand: #e3f0ff and #13253a. */
+html { background: color-mix(in srgb, var(--stem-1) var(--tinted), var(--page)); }
+footer { background: var(--page); }
 main > .sheet:nth-child(1) { --tint: var(--stem-2); }
 main > .sheet:nth-child(2) { --tint: var(--stem-3); }
 main > .sheet:nth-child(3) { --tint: var(--stem-4); }
