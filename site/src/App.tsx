@@ -131,6 +131,11 @@ export function App() {
 				</section>
 
 				<section className="sheet">
+					<h2 className="mid">Tempo and key, measured</h2>
+					<p>Every song shows its tempo and key under its name. The drum stem sets the tempo to a hundredth of a beat per minute, and the pitched stems give the key. MIDI files and Live sets are written at that tempo.</p>
+				</section>
+
+				<section className="sheet">
 					<h2 className="mid">Take the stems with you</h2>
 					<div className="more">
 						<Card heading="Any track as MIDI" headingLevel={3} description={<>The keys button on a track writes its notes as a <code>.mid</code> file, in time with the song.</>} />
