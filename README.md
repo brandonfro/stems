@@ -39,6 +39,7 @@ xcodebuild -project Stems.xcodeproj -scheme Stems -configuration Release -allowP
 | `app` | The SwiftUI app. `cd app && xcodegen generate`, then open `Stems.xcodeproj`. |
 | `engine/stems_engine.py` | Does the separating. The app runs it as a helper and reads its progress. |
 | `cleaner` | Does the cleaning up: [EasyAudio](https://github.com/lichess12345/EasyAudio) 1.0.4, unchanged, and the small program that runs it on a file. |
+| `site` | The website, built with React and [Refract UI](https://refractui.com). `cd site && npm install && npm run build` writes it into `docs`, which GitHub Pages serves. `npm run dev` shows it while you work. |
 
 ## Options and how long they take
 

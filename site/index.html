@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stems: split any song into its instruments, on your Mac</title>
+<meta name="description" content="Stems is a Mac app that splits a song into 4, 6 or 12 stems, cleans them up and writes any track out as MIDI. It runs on your Mac, on Apple silicon, and it is open source.">
+<link rel="canonical" href="https://brandonfro.github.io/stems/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://brandonfro.github.io/stems/">
+<meta property="og:title" content="Stems">
+<meta property="og:description" content="Split any song into its instruments. It all runs on your Mac.">
+<meta property="og:image" content="https://brandonfro.github.io/stems/mixer.png">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Stems",
+  "url": "https://brandonfro.github.io/stems/",
+  "image": "https://brandonfro.github.io/stems/icon.png",
+  "applicationCategory": "MusicApplication",
+  "operatingSystem": "macOS 27",
+  "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+  "codeRepository": "https://github.com/brandonfro/stems",
+  "description": "A Mac app that splits a song into 4, 6 or 12 stems, cleans them up and writes any track out as MIDI. It runs on the Mac itself, on Apple silicon.",
+  "featureList": [
+    "Splits a song into 4 or 6 stems with Demucs, or 12 with DeFormer",
+    "Cleans up each stem with EasyAudio",
+    "Writes a track's notes as a MIDI file with MuScriptor",
+    "Records what the Mac is playing",
+    "Exports every stem to its own track in Logic Pro",
+    "Does everything from Terminal with the stems command"
+  ]
+}
+</script>
+<link rel="icon" type="image/png" href="icon.png">
+</head>
+<body>
+<div id="app"><!--app--></div>
+<script type="module" src="/src/entry-client.tsx"></script>
+</body>
+</html>

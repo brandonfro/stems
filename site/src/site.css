@@ -1,0 +1,88 @@
+@import "refract-ui/styles.css";
+
+/* The app uses the system's own font and colors (DESIGN.md), so the page does too, light or dark with the Mac.
+   One centered column on plenty of empty space: the icon and name, one line, then the app itself in pictures. */
+:root {
+  color-scheme: light dark;
+  --page: #ffffff; --text: #1d1d1f; --quiet: #515154; --line: #d2d2d7; --raised: #f5f5f7;
+  --link: #0060d0; --on-link: #ffffff; --shade: rgb(0 0 0 / .18);
+  --b: clamp(17px, 1.05vw, 21px); --margin: 24px; --w: min(100vw - 2 * var(--margin), 44 * var(--b));
+}
+@media (prefers-color-scheme: dark) {
+  :root { --page: #161617; --text: #f5f5f7; --quiet: #a1a1a6; --line: #424245; --raised: #1f1f21; --link: #4aa3ff; --on-link: #0b1a2b; --shade: rgb(0 0 0 / .6); }
+}
+* { box-sizing: border-box; min-width: 0; margin: 0; }
+html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+html, body { overflow-x: clip; }
+body { background: var(--page); color: var(--text); font: 400 var(--b)/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif; }
+h1, h2, h3 { font-weight: 700; text-wrap: balance; }
+p { text-wrap: pretty; overflow-wrap: anywhere; }
+img { display: block; max-width: 100%; height: auto; }
+.sheet p a { color: var(--link); text-underline-offset: .18em; cursor: pointer; }
+.sheet p a:hover { text-decoration-thickness: 2px; }
+.sheet p a:active { opacity: .7; }
+.sheet p a:focus-visible, footer a:focus-visible, pre:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; border-radius: 6px; }
+code, pre { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+code { font-size: .92em; }
+
+/* A sheet is as wide as the window, and what it holds stays in the column. */
+.sheet { padding: calc(var(--b) * 5) max(var(--margin), (100% - var(--w)) / 2); text-align: center; }
+.mid { font-size: calc(var(--b) * 2); line-height: 1.12; letter-spacing: -.02em; }
+.sheet > p { max-width: 34em; margin: calc(var(--b) * .7) auto 0; color: var(--quiet); }
+
+.hero { padding-top: calc(var(--b) * 3.5); }
+.hero .icon { width: calc(var(--b) * 9); margin: 0 auto calc(var(--b) * .4); }
+h1 { font-size: min(6.4 * var(--b), var(--w) / 3.2); line-height: 1; letter-spacing: -.03em; }
+.line { font-size: calc(var(--b) * 1.55); line-height: 1.2; letter-spacing: -.015em; font-weight: 700; max-width: 22ch; margin: calc(var(--b) * 1.3) auto 0; text-wrap: balance; }
+.sheet > p.line { color: var(--text); }
+.line span { display: block; color: var(--quiet); }
+.actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: calc(var(--b) * 1.8); }
+.button { display: inline-flex; align-items: center; min-height: 48px; padding: 0 24px; border-radius: 99px; border: 1px solid var(--link); font-weight: 600; text-decoration: none; }
+.button.main { background: var(--link); color: var(--on-link); }
+.button.main:hover { filter: brightness(1.12); }
+.button.other { color: var(--link); }
+.button.other:hover { background: var(--raised); }
+.button:active { transform: translateY(1px); opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .button:active { transform: none; } }
+
+/* The app's windows, with the shadow a window has on the desktop. They may be wider than the words. */
+.window { display: block; width: min(100vw - 2 * var(--margin), 58 * var(--b)); margin: calc(var(--b) * 3) 50% 0; transform: translateX(-50%); }
+.window img { width: 100%; filter: drop-shadow(0 18px 36px var(--shade)); }
+.small.window { width: min(100%, 38 * var(--b)); }
+
+/* Four more things, read from the left in two columns. */
+.more { display: grid; gap: calc(var(--b) * 2) calc(var(--b) * 3); margin-top: calc(var(--b) * 2.6); text-align: left; }
+@media (min-width: 700px) { .more { grid-template-columns: 1fr 1fr; } }
+.more h3 { font-size: calc(var(--b) * 1.15); line-height: 1.25; letter-spacing: -.01em; }
+.more p { margin-top: calc(var(--b) * .3); color: var(--quiet); }
+code.own { display: block; margin-top: .3em; overflow-wrap: normal; white-space: nowrap; }
+
+.install { background: var(--raised); }
+pre { width: fit-content; max-width: 100%; margin: calc(var(--b) * 1.6) auto 0; padding: calc(var(--b) * .9) calc(var(--b) * 1.3); overflow-x: auto; text-align: left; font-size: calc(var(--b) * .92); line-height: 1.6; background: var(--page); border: 1px solid var(--line); border-radius: 14px; user-select: all; -webkit-user-select: all; }
+.sheet > p.note { font-size: calc(var(--b) * .9); margin-top: calc(var(--b) * 1.4); }
+
+footer { display: flex; flex-wrap: wrap; align-items: center; gap: 0 calc(var(--b) * 1.4); padding: calc(var(--b) * 1.2) max(var(--margin), (100% - var(--w)) / 2); border-top: 1px solid var(--line); font-size: calc(var(--b) * .9); color: var(--quiet); }
+footer a { display: inline-flex; align-items: center; min-height: 44px; color: var(--text); text-decoration: none; }
+footer a:hover { text-decoration: underline; }
+footer span { margin-right: auto; }
+
+/* What floats is glass (DESIGN.md): the two links that stay in the corner, the buttons and the cards. */
+.bar { position: fixed; z-index: 10; top: 14px; inset-inline-end: max(14px, env(safe-area-inset-right)); }
+
+/* The app's track colors, in its order. */
+:root {
+  --stem-1: #007aff; --stem-2: #34c759; --stem-3: #ff9500; --stem-4: #af52de; --stem-5: #ff3b30; --stem-6: #30b0c7;
+  --stem-7: #ffcc00; --stem-8: #ff2d55; --stem-9: #5856d6; --stem-10: #00c7be; --stem-11: #32ade6; --stem-12: #a2845e;
+  --vitre-font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --vitre-accent-fill: var(--link); --vitre-on-accent: var(--on-link);
+}
+
+.vitre-card { text-align: left; }
+.picker { max-width: calc(var(--b) * 30); margin: calc(var(--b) * 2) auto 0; }
+.stems { display: flex; flex-wrap: wrap; gap: 8px; min-height: 5.6em; align-content: start; margin: calc(var(--b) * 1) 0; padding: 0; list-style: none; font-size: calc(var(--b) * .9); }
+.stems li { display: inline-flex; align-items: center; gap: .5em; padding: .25em .8em .25em .65em; border-radius: 99px; background: color-mix(in srgb, var(--stem) 20%, transparent); }
+.stems li::before { content: ""; width: .6em; height: .6em; border-radius: 50%; background: var(--stem); }
+.time { color: var(--quiet); font-size: calc(var(--b) * .9); }
+.sheet > .brew { width: fit-content; max-width: 100%; margin: calc(var(--b) * 1.6) auto 0; }
+.brew pre { margin: 0; padding: 0; border: 0; background: none; }
