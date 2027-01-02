@@ -48,8 +48,11 @@ struct MixerView: View {
             .padding(.trailing, 20).padding(.top, 4)
         }
         .safeAreaBar(edge: .top, spacing: 0) {
-            Ruler(player: player, timeline: timeline, scrub: $scrub, draft: $draft).frame(height: 42)
-                .padding(.leading, Self.headerWidth).padding(.trailing, 20).padding(.bottom, 4)
+            VStack(spacing: 0) {
+                Messages(model: model)
+                Ruler(player: player, timeline: timeline, scrub: $scrub, draft: $draft).frame(height: 42)
+                    .padding(.leading, Self.headerWidth).padding(.trailing, 20).padding(.bottom, 4)
+            }
         }
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 6) {

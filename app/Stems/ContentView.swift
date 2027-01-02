@@ -16,7 +16,7 @@ struct ContentView: View {
         } detail: {
             detail
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .safeAreaInset(edge: .top, spacing: 0) { messages }
+                .safeAreaInset(edge: .top, spacing: 0) { if model.phase != .done { Messages(model: model) } }
                 .navigationTitle(title)
                 .navigationSubtitle(subtitle)
         }
@@ -53,17 +53,6 @@ struct ContentView: View {
             (model.current?.made.map { $0.summary + ", " } ?? "") + "\(model.stems.count) stems, \(AppModel.clock(model.duration))"
                 + (model.current?.music.map { $0.summary.isEmpty ? "" : ", " + $0.summary } ?? "")
         default: AppModel.clock(model.duration)
-        }
-    }
-
-    @ViewBuilder private var messages: some View {
-        if model.problem != nil || model.notice != nil {
-            VStack(alignment: .leading, spacing: 6) {
-                if let problem = model.problem { Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red) }
-                if let notice = model.notice { Label(notice, systemImage: "info.circle").foregroundStyle(.secondary) }
-            }
-            .font(.callout).textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.vertical, 8)
         }
     }
 
@@ -290,5 +279,21 @@ struct Logo: View {
     var body: some View {
         // By name: NSApp.applicationIconImage can be a saved copy of an older icon.
         Image(nsImage: NSImage(named: "StemsIcon") ?? NSApp.applicationIconImage).resizable().frame(width: size, height: size).accessibilityHidden(true)
+    }
+}
+
+/// What went wrong, or what was just done, in a line above the song. The mixer puts it in the bar that holds its ruler.
+struct Messages: View {
+    let model: AppModel
+
+    var body: some View {
+        if model.problem != nil || model.notice != nil {
+            VStack(alignment: .leading, spacing: 6) {
+                if let problem = model.problem { Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red) }
+                if let notice = model.notice { Label(notice, systemImage: "info.circle").foregroundStyle(.secondary) }
+            }
+            .font(.callout).textSelection(.enabled)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.vertical, 8)
+        }
     }
 }
