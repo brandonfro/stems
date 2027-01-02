@@ -20,7 +20,7 @@ h1, h2, h3 { font-weight: 700; text-wrap: balance; }
 p { text-wrap: pretty; overflow-wrap: anywhere; }
 img { display: block; max-width: 100%; height: auto; }
 .sheet p a { color: var(--link); text-underline-offset: .18em; cursor: pointer; }
-.sheet p a:hover { text-decoration-thickness: 2px; }
+.sheet p a:hover { text-decoration-thickness: 2px; color: color-mix(in srgb, var(--link) 70%, var(--text)); }
 .sheet p a:active { opacity: .7; }
 .sheet p a:focus-visible, footer a:focus-visible, pre:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; border-radius: 6px; }
 code, pre { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
@@ -63,7 +63,7 @@ pre { width: fit-content; max-width: 100%; margin: calc(var(--b) * 1.6) auto 0; 
 
 footer { display: flex; flex-wrap: wrap; align-items: center; gap: 0 calc(var(--b) * 1.4); padding: calc(var(--b) * 1.2) max(var(--margin), (100% - var(--w)) / 2); border-top: 1px solid var(--line); font-size: calc(var(--b) * .9); color: var(--quiet); }
 footer a { display: inline-flex; align-items: center; min-height: 44px; color: var(--text); text-decoration: none; }
-footer a:hover { text-decoration: underline; }
+footer a:hover { text-decoration: underline; text-underline-offset: .18em; color: var(--link); }
 footer span { margin-right: auto; }
 
 /* What floats is glass (DESIGN.md): the two links that stay in the corner, the buttons and the cards. */
@@ -102,3 +102,11 @@ main > .sheet:nth-child(odd) { background: var(--raised); }
 .command .copy[data-copied] { color: #248a3d; }
 @media (prefers-color-scheme: dark) { .command .copy[data-copied] { color: #30d158; } }
 .said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* The buttons are links here, so they answer the pointer as links do: the hand, a ring in the link's color, and a little lift. */
+a.vitre-button { cursor: pointer; transition: scale .15s ease, box-shadow .15s ease; }
+@media (hover: hover) {
+  a.vitre-button:hover { scale: 1.04; box-shadow: 0 0 0 2px color-mix(in srgb, var(--link) 55%, transparent); }
+}
+a.vitre-button:active { scale: .98; }
+@media (prefers-reduced-motion: reduce) { a.vitre-button, a.vitre-button:hover, a.vitre-button:active { scale: none; transition: none; } }
