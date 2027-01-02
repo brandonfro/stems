@@ -3,7 +3,7 @@
 # Stems
 
 A Mac app (macOS 27) that splits a song into stems. Open an audio file or record what the Mac is playing, pick how many stems,
-and play, solo, clean up or drag out the results. Everything it needs is inside the app: it downloads nothing and works offline.
+and play, solo, clean up or drag out the results, or write any track out as MIDI. It runs on your Mac and works offline.
 
 ![A song split into 12 stems, each on its own track with mute, solo and a fader, with a loop set above them](docs/mixer.png)
 
@@ -110,8 +110,7 @@ you unasked. Once:
 3. `stems download midi`, which fetches the model (1.2 GB) into Stems' folder in Application Support. When building by hand,
    `./prepare.sh` after step 2 puts it inside the app instead.
 
-Until then everything else works, and the button says what is missing. Sheet music is left out: MuScriptor makes it with
-MuseScore, which would have to be installed separately.
+Until then everything else works, and the button says what is missing.
 
 ## The `stems` command
 
@@ -137,10 +136,6 @@ stems save "my song" ~/Desktop/song.stem
 to. Results go to standard output and progress to standard error, `--json` gives JSON, and nothing is replaced without
 `--force`. If the app has the project open, it shows the change at once.
 
-It isn't written in Rust because that wouldn't make it faster. Splitting a 3:21 song into 6 stems took 17.0 seconds on an M3, and
-15.6 of those were the model at work, which would be the same work from any language. With 12 stems it is hours of model and the
-same second or so of the rest.
-
 ## Putting it on another Mac
 
 `./package.sh "Bobbi Humphrey - My Little Girl"` builds `dist/Stems <version>.zip`, with the projects you name inside: they
@@ -154,16 +149,13 @@ usually just opens.
 ## How it works
 
 - **Engine.** A Python 3.12 with PyTorch, Demucs, DeFormer and MuScriptor, and the models, all in the app's `Resources/engine`. `prepare.sh`
-  puts them together and checks the models against their published SHA-256. What earlier versions downloaded to
-  `~/Library/Application Support/Stems` is no longer used, except `models/neural`.
-- **DeFormer on a Mac.** The released forward pass holds all 12 stems in memory at once: about 17 GB in half precision
-  (counted, not run), or 94 GB where attention is not memory-efficient. The engine runs the same weights one stem and a few frequency rows at a time, in half precision, in about
-  9 GB (20 GB on a Mac with 48 GB or more).
+  puts them together and checks the models against their published SHA-256.
+- **DeFormer on a Mac.** The released forward pass holds all 12 stems in memory at once, about 17 GB in half precision. The
+  engine runs the same weights one stem and a few frequency rows at a time, in half precision, in about 9 GB (20 GB on a Mac
+  with 48 GB or more).
 - **Using the whole Mac.** For 12 stems, a Metal kernel prepares the attention in one pass. With 48 GB of memory or more, the
   Neural Engine also takes part of the model's work while the GPU does the rest, and the CPU splits whole windows of its own.
-  Together that made 12 stems 1.6 times as fast on an M2 Max; an M3 with 16 GB, which gets only the kernel, gained about 1.3
-  times. The stems differ from the older engine's by at least 65 dB below the mix. Demucs is unchanged. The Neural Engine's
-  models are made on the first split and kept in `~/Library/Application Support/Stems/models/neural`.
+  The Neural Engine's models are made on the first split and kept in `~/Library/Application Support/Stems/models/neural`.
 - **Recording.** A Core Audio process tap records the system mix to a 24-bit WAV in
   `~/Music/Stems/Recordings`. No driver is installed; macOS asks once for permission.
 - **Output.** 24-bit WAVs in `~/Music/Stems/<song>/<option>/`. Stems that came out silent are left out.
