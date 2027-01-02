@@ -78,9 +78,10 @@ function Command({ children }: { children: string }) {
 	);
 }
 
-/** The two links that stay in the corner, on one piece of glass. Its pill slides to Install while the install section is on screen, as the pill in the stem picker slides to the chosen count. */
+/** The two links that stay in the corner, on one piece of glass. Its pill slides to the link under the pointer or the keyboard, as the pill in the stem picker slides to the chosen count, and rests on Install while the install section is on screen. */
 function Corner() {
 	const [at, setAt] = useState<string | null>(null);
+	const [under, setUnder] = useState<string | null>(null);
 	useEffect(() => {
 		const install = document.getElementById("install");
 		if (!install) return;
@@ -89,9 +90,9 @@ function Corner() {
 		return () => watcher.disconnect();
 	}, []);
 	return (
-		<TabBar className="bar" label="Stems" value={at} onValueChange={(value) => { if (value === "install") setAt(value); }}>
-			<TabBarItem value="install" icon={null} render={<a href="#install" />}>Install</TabBarItem>
-			<TabBarItem value="github" icon={null} render={<a href={GITHUB} />}>GitHub</TabBarItem>
+		<TabBar className="bar" label="Stems" value={under ?? at} onValueChange={(value) => { if (value === "install") setAt(value); }} onPointerLeave={() => setUnder(null)}>
+			<TabBarItem value="install" icon={null} render={<a href="#install" />} onPointerEnter={() => setUnder("install")} onFocus={() => setUnder("install")} onBlur={() => setUnder(null)}>Install</TabBarItem>
+			<TabBarItem value="github" icon={null} render={<a href={GITHUB} />} onPointerEnter={() => setUnder("github")} onFocus={() => setUnder("github")} onBlur={() => setUnder(null)}>GitHub</TabBarItem>
 		</TabBar>
 	);
 }
