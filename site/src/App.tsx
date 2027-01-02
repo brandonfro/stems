@@ -134,7 +134,7 @@ export function App() {
 					<h2 className="mid">Take the stems with you</h2>
 					<div className="more">
 						<Card heading="Any track as MIDI" headingLevel={3} description={<>The keys button on a track writes its notes as a <code>.mid</code> file, in time with the song.</>} />
-						<Card heading="Straight into Logic" headingLevel={3} description="Send every stem to its own track in Logic Pro, bounce a mix, or drag a track to Finder." />
+						<Card heading="Straight into Logic or Live" headingLevel={3} description="Send every stem to its own track in Logic Pro or Ableton Live, bounce a mix, or drag a track to Finder." />
 						<Card heading="Record what's playing" headingLevel={3} description="Capture whatever the Mac is playing and split that, with no driver to install." />
 						<Card heading="Script it" headingLevel={3} description={<>The <code>stems</code> command does everything the window does.<code className="own">stems split song.wav --stems 12</code></>} />
 					</div>
